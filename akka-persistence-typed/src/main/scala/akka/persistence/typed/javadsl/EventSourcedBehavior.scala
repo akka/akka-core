@@ -251,7 +251,11 @@ abstract class EventSourcedBehavior[Command, Event, State] private[akka] (
 
   /**
    * The metadata of the given type that was persisted with an event, if any.
-   * Can only be called from inside the event handler or `RecoveryCompleted` of an `EventSourcedBehavior`.
+   * Can only be called from inside the event handler, the replicated event interceptor or `RecoveryCompleted`
+   * of an `EventSourcedBehavior`.
+   *
+   * In the replicated event interceptor it is the metadata that the event has at its origin replica. It is
+   * available until `intercept` returns, not from a callback of the returned `CompletionStage`.
    */
   def getCurrentMetadata[M](ctx: ActorContext[_], metadataType: Class[M]): Optional[M] = {
     import scala.jdk.OptionConverters._
@@ -271,6 +275,9 @@ abstract class EventSourcedBehavior[Command, Event, State] private[akka] (
 trait ReplicationInterceptor[Event, State] {
 
   /**
+   * `EventSourcedBehavior.getCurrentMetadata` returns the metadata of the event until this method returns, not
+   * from a callback of the returned `CompletionStage`.
+   *
    * @param state Current state
    * @param event The replicated event
    * @param originReplica The replica where the event came from
