@@ -69,6 +69,7 @@ import akka.persistence.typed.internal.JournalInteractions.EventToPersist
 import akka.persistence.typed.internal.Running.MaxRecursiveUnstash
 import akka.persistence.typed.scaladsl.Effect
 import akka.persistence.typed.scaladsl.EventWithMetadata
+import akka.persistence.typed.scaladsl.ReplicationInterceptor
 import akka.persistence.typed.telemetry.EventSourcedBehaviorInstrumentation
 import akka.stream.{ RestartSettings, SystemMaterializer, WatchedActorTerminatedException }
 import akka.stream.scaladsl.{ RestartSource, Sink }
@@ -276,6 +277,18 @@ private[akka] object Running {
       e.originSequenceNr <= state.seenPerReplica.getOrElse(e.originReplica, 0L)
     }
 
+    // The metadata is visible to currentMetadata only during the call. Clear it, because an ignored
+    // event keeps this behavior, and the next handler must not see the metadata of that event.
+    private def interceptReplicatedEvent(
+        interceptor: ReplicationInterceptor[S, E],
+        event: E,
+        metadata: Option[Any],
+        originReplica: ReplicaId): Future[Done] = {
+      setup.currentMetadata = metadata
+      try interceptor.intercept(state.state, event, originReplica, state.seqNr + 1)
+      finally setup.currentMetadata = None
+    }
+
     def onMessage(msg: InternalProtocol): Behavior[InternalProtocol] = msg match {
       case IncomingCommand(c: C @unchecked)          => onCommand(state, c)
       case re: ReplicatedEventEnvelope[E @unchecked] => onReplicatedEvent(state, re, setup.replication.get)
@@ -324,7 +337,11 @@ private[akka] object Running {
         setup.replicationInterceptor match {
           case Some(interceptor) =>
             val asyncInterceptResult =
-              interceptor.intercept(state.state, envelope.event.event, envelope.event.originReplica, state.seqNr + 1)
+              interceptReplicatedEvent(
+                interceptor,
+                envelope.event.event,
+                envelope.event.metadata,
+                envelope.event.originReplica)
             asyncInterceptResult.value match {
               case Some(Success(_)) =>
                 // optimization for quick successful interceptors
@@ -374,11 +391,11 @@ private[akka] object Running {
               setup.replicationInterceptor match {
                 case Some(interceptor) =>
                   val asyncInterceptResult =
-                    interceptor.intercept(
-                      state.state,
+                    interceptReplicatedEvent(
+                      interceptor,
                       event.event.asInstanceOf[E],
-                      replicatedEventMetaData.replicaId,
-                      state.seqNr + 1)
+                      replicatedEventMetaData.metadata,
+                      replicatedEventMetaData.replicaId)
                   asyncInterceptResult.value match {
                     case Some(Success(_)) =>
                       // optimization for quick successful interceptors
