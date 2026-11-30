@@ -637,7 +637,8 @@ class ReplicatedEventPublishingSpec
       val when = Promise[Done]()
       actor ! MyReplicatedBehavior.AddWhen("first", when.future, probe.ref)
       actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1")
-      (1 to 500).foreach(_ => actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1"))
+      // enough duplicates to overflow the stack without the limit of recursive unstash, and fewer than stash-capacity
+      (1 to 3000).foreach(_ => actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1"))
       actor ! MyReplicatedBehavior.Add("x1", probe.ref)
       actor ! MyReplicatedBehavior.Add("x2", probe.ref)
       when.success(Done)
