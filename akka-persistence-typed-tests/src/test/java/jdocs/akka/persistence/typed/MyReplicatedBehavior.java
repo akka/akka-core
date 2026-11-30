@@ -79,7 +79,7 @@ public class MyReplicatedBehavior
   @Override
   public Optional<ReplicationInterceptor<Event, State>> replicationInterceptor() {
     return Optional.of(
-        (originReplica, sequenceNumber, state, event) -> {
+        (state, event, originReplica, sequenceNumber) -> {
           Logger logger = LoggerFactory.getLogger(MyReplicatedBehavior.class);
           logger.info("Intercept side effect for replicated event {}", event);
           return CompletableFuture.completedFuture(Done.done());
