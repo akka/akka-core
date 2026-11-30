@@ -479,12 +479,12 @@ private[akka] object Running {
 
     def onGetSeenSequenceNr(get: GetSeenSequenceNr): Behavior[InternalProtocol] = {
       get.replyTo ! state.seenPerReplica.getOrElse(get.replica, 0L)
-      this
+      tryUnstashOne(this)
     }
 
     def onGetVersion(get: GetVersion): Behavior[InternalProtocol] = {
       get.replyTo ! state.version
-      this
+      tryUnstashOne(this)
     }
 
     private def handleExternalReplicatedEventPersist(
