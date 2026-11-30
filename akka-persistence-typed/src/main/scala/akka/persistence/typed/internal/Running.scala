@@ -825,7 +825,9 @@ private[akka] object Running {
     private def tryUnstashOne(behavior: Behavior[InternalProtocol]): Behavior[InternalProtocol] = {
       if (isStashEmpty) {
         recursiveUnstashOne = 0
-        behavior
+        // also stops after a message that does not run applySideEffects, such as an ignored replicated event
+        if (state.receivedPoisonPill) Behaviors.stopped
+        else behavior
       } else {
         recursiveUnstashOne += 1
         if (recursiveUnstashOne >= MaxRecursiveUnstash && behavior.isInstanceOf[HandlingCommands]) {
