@@ -13,12 +13,14 @@ import akka.actor.testkit.typed.scaladsl.ScalaTestWithActorTestKit
 import akka.actor.typed.ActorRef
 import akka.actor.typed.Behavior
 import akka.actor.typed.scaladsl.Behaviors
+import akka.persistence.CompositeMetadata
 import akka.persistence.testkit.PersistenceTestKitPlugin
 import akka.persistence.testkit.query.scaladsl.PersistenceTestKitReadJournal
 import akka.persistence.testkit.scaladsl.PersistenceTestKit
 import akka.persistence.typed.internal.InternalProtocol.ReplicatedEventEnvelope
 import akka.persistence.typed.internal.ReplicatedEvent
 import akka.persistence.typed.internal.ReplicatedEventAck
+import akka.persistence.typed.internal.ReplicatedEventMetadata
 import akka.persistence.typed.internal.{ ReplicatedPublishedEventMetaData, VersionVector }
 import akka.persistence.typed.scaladsl.Effect
 import akka.persistence.typed.scaladsl.EventSourcedBehavior
@@ -146,6 +148,11 @@ class ReplicatedEventPublishingSpec
       System.currentTimeMillis(),
       Some(new ReplicatedPublishedEventMetaData(origin, VersionVector(origin.id, seqNr), metadata)),
       None)
+
+  // the metadata that the origin replica publishes with an event
+  private def originMetadata(origin: ReplicaId, seqNr: Long, entries: Any*): Option[Any] =
+    CompositeMetadata.construct(
+      ReplicatedEventMetadata(origin, seqNr, VersionVector(origin.id, seqNr), concurrent = false) +: entries)
 
   // the interceptor gets the event and the metadata that it sees
   private def spawnWithMetadataInterceptor(
@@ -695,9 +702,9 @@ class ReplicatedEventPublishingSpec
         Future.successful(Done)
       })
 
-      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1", metadata = Some("meta"))
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1", metadata = originMetadata(DCB, 1L, "meta"))
       interceptProbe.expectMessage("b1" -> Some("meta"))
-      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 2L, "b2")
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 2L, "b2", metadata = originMetadata(DCB, 2L))
       interceptProbe.expectMessage("b2" -> None)
 
       actor ! MyReplicatedBehavior.Get(probe.ref)
@@ -713,7 +720,7 @@ class ReplicatedEventPublishingSpec
         Future.successful(Done)
       })
 
-      val event = publishedEvent(id, DCB, 1L, "b1", metadata = Some("meta"))
+      val event = publishedEvent(id, DCB, 1L, "b1", metadata = originMetadata(DCB, 1L, "meta"))
       actor.asInstanceOf[ActorRef[Any]] ! event
       interceptProbe.expectMessage("b1" -> Some("meta"))
       actor ! MyReplicatedBehavior.Get(probe.ref)
@@ -737,7 +744,7 @@ class ReplicatedEventPublishingSpec
         intercepted.future
       })
 
-      val event = publishedEvent(id, DCB, 1L, "b1", metadata = Some("meta"))
+      val event = publishedEvent(id, DCB, 1L, "b1", metadata = originMetadata(DCB, 1L, "meta"))
       actor.asInstanceOf[ActorRef[Any]] ! event
       val (_, meta1, intercepted1) = interceptProbe.receiveMessage()
       meta1 shouldBe Some("meta")
