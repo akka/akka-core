@@ -389,6 +389,32 @@ class ReplicatedEventStopSpec
       probe.expectMessage(Done)
       persisted(id) shouldBe Seq("b1", "x1")
     }
+
+    "handle an event from the replication stream again after a restart" in {
+      val id = nextEntityId()
+      val probe = createTestProbe[Any]()
+      val interceptProbe = createTestProbe[Promise[Done]]()
+      val actor = spawn(
+        Behaviors
+          .supervise(MyReplicatedBehavior(id, DCA, Set(DCA, DCB), delayedInterceptor(interceptProbe)))
+          .onFailure[TestException](SupervisorStrategy.restart))
+      val replicaB = spawn(MyReplicatedBehavior(id, DCB, Set(DCA, DCB)))
+
+      replicaB ! Add("b1", probe.ref)
+      probe.expectMessage(Done)
+      // the replication stream has received the ack for b1 when the interceptor runs
+      val intercepted1 = receiveInterceptorCall(actor, interceptProbe)
+      LoggingTestKit.error[TestException].withMessageContains("failed future").expect {
+        intercepted1.failure(TestException("failed future"))
+      }
+
+      // the replication stream of the restarted entity delivers b1 again
+      interceptProbe.receiveMessage().success(Done)
+      actor ! Add("x1", probe.ref)
+
+      probe.expectMessage(Done)
+      persisted(id) shouldBe Seq("b1", "x1")
+    }
   }
 
 }
