@@ -1185,7 +1185,8 @@ private[akka] object Running {
       case Success(_) => AsyncReplicationInterceptCompleted(nextBehaviorF)
       case Failure(exc) =>
         setup.internalLogger.debug(s"Async replication intercept failed: $exc")
-        throw exc
+        // throw when the message is handled, an exception from this function would be ignored
+        AsyncReplicationInterceptCompleted(() => throw exc)
     }
     new WaitingAsyncReplicationIntercept(state)
   }
