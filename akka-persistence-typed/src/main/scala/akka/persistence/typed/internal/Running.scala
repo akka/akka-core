@@ -334,7 +334,7 @@ private[akka] object Running {
                 waitAsyncReplicationIntercept(
                   state,
                   asyncInterceptResult,
-                  () => handleExternalReplicatedEventPersist(replication, envelope.event, None))
+                  _.handleExternalReplicatedEventPersist(replication, envelope.event, None))
             }
 
           case None =>
@@ -382,18 +382,18 @@ private[akka] object Running {
                   asyncInterceptResult.value match {
                     case Some(Success(_)) =>
                       // optimization for quick successful interceptors
-                      onPublishedEvent(state, replication, replicatedEventMetaData, event)
+                      onPublishedEvent(replication, replicatedEventMetaData, event)
                     case _ =>
                       // failed or not ready
                       waitAsyncReplicationIntercept(
                         state,
                         asyncInterceptResult,
-                        () => onPublishedEvent(state, replication, replicatedEventMetaData, event))
+                        _.onPublishedEvent(replication, replicatedEventMetaData, event))
 
                   }
 
                 case None =>
-                  onPublishedEvent(state, replication, replicatedEventMetaData, event)
+                  onPublishedEvent(replication, replicatedEventMetaData, event)
               }
 
           }
@@ -401,7 +401,6 @@ private[akka] object Running {
     }
 
     private def onPublishedEvent(
-        state: Running.RunningState[S],
         replication: ReplicationSetup,
         replicatedMetadata: ReplicatedPublishedEventMetaData,
         event: PublishedEventImpl): Behavior[InternalProtocol] = {
@@ -1178,17 +1177,20 @@ private[akka] object Running {
   def waitAsyncReplicationIntercept(
       state: RunningState[S],
       interceptResult: Future[Done],
-      nextBehaviorF: () => Behavior[InternalProtocol]): Behavior[InternalProtocol] = {
+      next: HandlingCommands => Behavior[InternalProtocol]): Behavior[InternalProtocol] = {
     setup.setMdcPhase(PersistenceMdc.AsyncReplicationIntercept)
     recursiveUnstashOne = 0
+    val waiting = new WaitingAsyncReplicationIntercept(state)
     setup.context.pipeToSelf(interceptResult) {
-      case Success(_) => AsyncReplicationInterceptCompleted(nextBehaviorF)
+      case Success(_) =>
+        // the state of the wait knows if PoisonPill was received
+        AsyncReplicationInterceptCompleted(() => next(new HandlingCommands(waiting.state)))
       case Failure(exc) =>
         setup.internalLogger.debug(s"Async replication intercept failed: $exc")
         // throw when the message is handled, an exception from this function would be ignored
         AsyncReplicationInterceptCompleted(() => throw exc)
     }
-    new WaitingAsyncReplicationIntercept(state)
+    waiting
   }
 
   /** INTERNAL API */
