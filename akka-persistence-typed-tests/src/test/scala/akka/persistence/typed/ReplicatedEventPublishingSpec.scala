@@ -12,6 +12,9 @@ import akka.actor.testkit.typed.scaladsl.LogCapturing
 import akka.actor.testkit.typed.scaladsl.ScalaTestWithActorTestKit
 import akka.actor.typed.ActorRef
 import akka.actor.typed.Behavior
+import akka.actor.typed.PostStop
+import akka.actor.typed.Signal
+import akka.actor.typed.Terminated
 import akka.actor.typed.scaladsl.Behaviors
 import akka.persistence.CompositeMetadata
 import akka.persistence.testkit.PersistenceTestKitPlugin
@@ -154,14 +157,21 @@ class ReplicatedEventPublishingSpec
     CompositeMetadata.construct(
       ReplicatedEventMetadata(origin, seqNr, VersionVector(origin.id, seqNr), concurrent = false) +: entries)
 
-  // the interceptor gets the event and the metadata that it sees
+  // the interceptor gets the event and the metadata that it sees,
+  // and the signal probe gets PostStop and Terminated with the metadata that the signal handler sees
   private def spawnWithMetadataInterceptor(
       entityId: String,
-      intercept: (String, Option[String]) => Future[Done]): ActorRef[MyReplicatedBehavior.Command] =
+      intercept: (String, Option[String]) => Future[Done],
+      signalProbe: Option[ActorRef[(Signal, Option[String])]] = None,
+      watch: Option[ActorRef[_]] = None): ActorRef[MyReplicatedBehavior.Command] =
     spawn(Behaviors.setup[MyReplicatedBehavior.Command] { ctx =>
+      watch.foreach(ctx.watch(_))
       MyReplicatedBehavior(entityId, DCA, Set(DCA, DCB), modifyBehavior = _.withReplicatedEventInterceptor {
         (_, event, _, _) =>
           intercept(event, EventSourcedBehavior.currentMetadata[String](ctx))
+      }.receiveSignal {
+        case (_, signal @ (PostStop | Terminated(_))) =>
+          signalProbe.foreach(_ ! (signal -> EventSourcedBehavior.currentMetadata[String](ctx)))
       })
     })
 
@@ -760,6 +770,44 @@ class ReplicatedEventPublishingSpec
       intercepted2.success(Done)
       probe.expectMessage(None)
       persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id, DCA).persistenceId.id) shouldBe Seq("b1")
+    }
+
+    "not leak metadata to a signal handler while a delayed interceptor runs" in {
+      val id = nextEntityId()
+      val probe = createTestProbe[Any]()
+      val interceptProbe = createTestProbe[(String, Option[String], Promise[Done])]()
+      val signalProbe = createTestProbe[(Signal, Option[String])]()
+      val watched = createTestProbe[Any]()
+      val actor = spawnWithMetadataInterceptor(id, { (event, meta) =>
+        val intercepted = Promise[Done]()
+        interceptProbe.ref ! ((event, meta, intercepted))
+        intercepted.future
+      }, signalProbe = Some(signalProbe.ref), watch = Some(watched.ref))
+
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1", metadata = originMetadata(DCB, 1L, "meta"))
+      val (_, meta, intercepted) = interceptProbe.receiveMessage()
+      meta shouldBe Some("meta")
+      watched.stop()
+      signalProbe.expectMessage(Terminated(watched.ref) -> None)
+      intercepted.success(Done)
+
+      actor ! MyReplicatedBehavior.Get(probe.ref)
+      probe.expectMessage(Set("b1"))
+    }
+
+    "not leak metadata to PostStop when the interceptor throws" in {
+      val id = nextEntityId()
+      val interceptProbe = createTestProbe[(String, Option[String])]()
+      val signalProbe = createTestProbe[(Signal, Option[String])]()
+      val actor = spawnWithMetadataInterceptor(id, { (event, meta) =>
+        interceptProbe.ref ! (event -> meta)
+        throw TestException("interceptor failed")
+      }, signalProbe = Some(signalProbe.ref))
+
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1", metadata = originMetadata(DCB, 1L, "meta"))
+      interceptProbe.expectMessage("b1" -> Some("meta"))
+      signalProbe.expectMessage(PostStop -> None)
+      signalProbe.expectTerminated(actor)
     }
 
   }
