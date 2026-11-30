@@ -4,6 +4,7 @@
 
 package akka.persistence.typed
 
+import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.concurrent.Promise
 
@@ -16,11 +17,13 @@ import akka.actor.testkit.typed.scaladsl.LoggingTestKit
 import akka.actor.testkit.typed.scaladsl.ScalaTestWithActorTestKit
 import akka.actor.testkit.typed.scaladsl.TestProbe
 import akka.actor.typed.ActorRef
+import akka.actor.typed.Behavior
 import akka.actor.typed.SupervisorStrategy
 import akka.actor.typed.internal.PoisonPill
 import akka.actor.typed.scaladsl.Behaviors
 import akka.actor.typed.scaladsl.adapter._
 import akka.persistence.testkit.PersistenceTestKitPlugin
+import akka.persistence.testkit.query.scaladsl.PersistenceTestKitReadJournal
 import akka.persistence.testkit.scaladsl.PersistenceTestKit
 import akka.persistence.typed.ReplicatedEventPublishingSpec.EntityType
 import akka.persistence.typed.ReplicatedEventPublishingSpec.MyReplicatedBehavior
@@ -34,12 +37,54 @@ import akka.persistence.typed.internal.ReplicatedEvent
 import akka.persistence.typed.internal.ReplicatedEventAck
 import akka.persistence.typed.internal.ReplicatedPublishedEventMetaData
 import akka.persistence.typed.internal.VersionVector
+import akka.persistence.typed.scaladsl.Effect
 import akka.persistence.typed.scaladsl.EventSourcedBehavior
+import akka.persistence.typed.scaladsl.ReplicatedEventSourcing
+
+object ReplicatedEventStopSpec {
+
+  // Read is stashed with Effect.stash until "open" is persisted. OpenWhen persists "open" when the future is
+  // completed, and then unstashes all.
+  object StashingBehavior {
+    sealed trait Command
+    final case class Read(id: String, replyTo: ActorRef[String]) extends Command
+    final case class OpenWhen(when: Future[Done], replyTo: ActorRef[String]) extends Command
+
+    def apply(entityId: String, replicaId: ReplicaId, allReplicas: Set[ReplicaId]): Behavior[Command] =
+      ReplicatedEventSourcing.commonJournalConfig(
+        ReplicationId(EntityType, entityId, replicaId),
+        allReplicas,
+        PersistenceTestKitReadJournal.Identifier) { replicationContext =>
+        EventSourcedBehavior[Command, String, Set[String]](
+          replicationContext.persistenceId,
+          Set.empty,
+          (state, command) =>
+            command match {
+              case Read(id, replyTo) =>
+                if (state("open")) {
+                  replyTo ! id
+                  Effect.none
+                } else Effect.stash()
+              case OpenWhen(when, replyTo) =>
+                Effect.async[String, Set[String]](
+                  when.map(
+                    _ =>
+                      Effect
+                        .persist[String, Set[String]]("open")
+                        .thenRun((_: Set[String]) => replyTo ! "open")
+                        .thenUnstashAll())(ExecutionContext.parasitic))
+            },
+          (state, event) => state + event)
+      }
+  }
+}
 
 class ReplicatedEventStopSpec
     extends ScalaTestWithActorTestKit(PersistenceTestKitPlugin.config)
     with AnyWordSpecLike
     with LogCapturing {
+
+  import ReplicatedEventStopSpec.StashingBehavior
 
   private val DCA = ReplicaId("DC-A")
   private val DCB = ReplicaId("DC-B")
@@ -77,7 +122,7 @@ class ReplicatedEventStopSpec
       else None,
       None)
 
-  private def send(actor: ActorRef[MyReplicatedBehavior.Command], msg: Any): Unit =
+  private def send(actor: ActorRef[_], msg: Any): Unit =
     actor.asInstanceOf[ActorRef[Any]] ! msg
 
   private type ModifyBehavior =
@@ -120,8 +165,8 @@ class ReplicatedEventStopSpec
     "a gap" -> (id => publishedEvent(id, DCB, 3L, "b3")),
     "the wrong actor" -> (id => publishedEvent(id, DCB, 2L, "b2", entityType = "OtherType")))
 
-  // messages that are ignored without an interceptor, after b1 from DCB has been persisted
-  private val ignoredMessages: Seq[(String, (String, ActorRef[Any]) => Any)] = Seq(
+  // messages that persist nothing, after b1 from DCB has been persisted: ignored events, and GetState
+  private val messagesThatPersistNothing: Seq[(String, (String, ActorRef[Any]) => Any)] = Seq(
     "a duplicate from the replication stream" -> ((_, _) => streamEvent(DCB, 1L, "b1-again")),
     "an event of the own replica from the replication stream" -> ((_, _) => streamEvent(DCA, 1L, "a1")),
     "a published duplicate" -> ((id, _) => publishedEvent(id, DCB, 1L, "b1-again")),
@@ -203,9 +248,9 @@ class ReplicatedEventStopSpec
         }
     }
 
-    ignoredMessages.foreach {
-      case (reason, ignoredMessage) =>
-        s"stop on PoisonPill when the last stashed message is ignored, for $reason" in {
+    messagesThatPersistNothing.foreach {
+      case (kind, message) =>
+        s"stop on PoisonPill when the last stashed message persists nothing, for $kind" in {
           val id = nextEntityId()
           val probe = createTestProbe[Any]()
           val replyProbe = createTestProbe[Any]()
@@ -214,7 +259,7 @@ class ReplicatedEventStopSpec
           val when = Promise[Done]()
           actor ! AddWhen("first", when.future, probe.ref)
           actor ! Add("x1", probe.ref)
-          send(actor, ignoredMessage(id, replyProbe.ref))
+          send(actor, message(id, replyProbe.ref))
           actor.toClassic ! PoisonPill
           when.success(Done)
 
@@ -240,6 +285,33 @@ class ReplicatedEventStopSpec
       probe.receiveMessages(3).foreach(_ shouldBe Done)
       probe.expectTerminated(actor)
       persisted(id) shouldBe Seq("b1", "first", "x1", "x2")
+    }
+
+    Seq("a stashed command" -> false, "an ignored event" -> true).foreach {
+      case (last, withIgnoredEvent) =>
+        s"stop on PoisonPill when unstash-all has handled the stashed commands, with $last last" in {
+          val id = nextEntityId()
+          val probe = createTestProbe[String]()
+          val stateProbe = createTestProbe[Any]()
+          val actor = spawn(StashingBehavior(id, DCA, Set(DCA, DCB)))
+          actor ! StashingBehavior.Read("r1", probe.ref)
+          actor ! StashingBehavior.Read("r2", probe.ref)
+          // the reply comes after both Read are in the stash of Effect.stash
+          send(actor, EventSourcedBehaviorImpl.GetState[Set[String]](stateProbe.ref))
+          stateProbe.expectMessage(EventSourcedBehaviorImpl.GetStateReply(Set.empty[String]))
+
+          val when = Promise[Done]()
+          actor ! StashingBehavior.OpenWhen(when.future, probe.ref)
+          if (withIgnoredEvent) send(actor, publishedEvent(id, DCA, 1L, "a1"))
+          actor.toClassic ! PoisonPill
+          when.success(Done)
+
+          probe.expectMessage("open")
+          probe.expectMessage("r1")
+          probe.expectMessage("r2")
+          probe.expectTerminated(actor)
+          persisted(id) shouldBe Seq("open")
+        }
     }
 
     "stop on PoisonPill after many ignored events" in {
