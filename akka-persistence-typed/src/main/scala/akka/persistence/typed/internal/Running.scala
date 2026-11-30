@@ -280,6 +280,7 @@ private[akka] object Running {
     // The metadata is visible to currentMetadata only during the call. Clear it, because an ignored
     // event keeps this behavior, and the next handler must not see the metadata of that event.
     private def interceptReplicatedEvent(
+        state: Running.RunningState[S],
         interceptor: ReplicationInterceptor[S, E],
         event: E,
         metadata: Option[Any],
@@ -338,6 +339,7 @@ private[akka] object Running {
           case Some(interceptor) =>
             val asyncInterceptResult =
               interceptReplicatedEvent(
+                state,
                 interceptor,
                 envelope.event.event,
                 envelope.event.metadata,
@@ -392,6 +394,7 @@ private[akka] object Running {
                 case Some(interceptor) =>
                   val asyncInterceptResult =
                     interceptReplicatedEvent(
+                      state,
                       interceptor,
                       event.event.asInstanceOf[E],
                       replicatedEventMetaData.metadata,
