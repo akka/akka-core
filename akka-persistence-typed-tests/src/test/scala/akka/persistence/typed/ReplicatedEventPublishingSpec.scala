@@ -40,6 +40,7 @@ object ReplicatedEventPublishingSpec {
     // Persists the text when the future is completed. Messages that arrive before that are stashed.
     case class AddWhen(text: String, when: Future[Done], replyTo: ActorRef[Done]) extends Command
     case class Get(replyTo: ActorRef[Set[String]]) extends Command
+    case class GetMetadata(replyTo: ActorRef[Option[String]]) extends Command
     case object Stop extends Command
 
     def apply(
@@ -73,6 +74,9 @@ object ReplicatedEventPublishingSpec {
                         ExecutionContext.parasitic))
                   case Get(replyTo) =>
                     replyTo ! state
+                    Effect.none
+                  case GetMetadata(replyTo) =>
+                    replyTo ! EventSourcedBehavior.currentMetadata[String](ctx)
                     Effect.none
                   case Stop =>
                     Effect.stop()
@@ -133,14 +137,26 @@ class ReplicatedEventPublishingSpec
       origin: ReplicaId,
       seqNr: Long,
       event: String,
-      entityType: String = EntityType): internal.PublishedEventImpl =
+      entityType: String = EntityType,
+      metadata: Option[Any] = None): internal.PublishedEventImpl =
     internal.PublishedEventImpl(
       ReplicationId(entityType, entityId, origin).persistenceId,
       seqNr,
       event,
       System.currentTimeMillis(),
-      Some(new ReplicatedPublishedEventMetaData(origin, VersionVector(origin.id, seqNr), None)),
+      Some(new ReplicatedPublishedEventMetaData(origin, VersionVector(origin.id, seqNr), metadata)),
       None)
+
+  // the interceptor gets the event and the metadata that it sees
+  private def spawnWithMetadataInterceptor(
+      entityId: String,
+      intercept: (String, Option[String]) => Future[Done]): ActorRef[MyReplicatedBehavior.Command] =
+    spawn(Behaviors.setup[MyReplicatedBehavior.Command] { ctx =>
+      MyReplicatedBehavior(entityId, DCA, Set(DCA, DCB), modifyBehavior = _.withReplicatedEventInterceptor {
+        (_, event, _, _) =>
+          intercept(event, EventSourcedBehavior.currentMetadata[String](ctx))
+      })
+    })
 
   "An Replicated Event Sourced actor" must {
     "move forward when a published event from a replica is received" in {
@@ -668,6 +684,75 @@ class ReplicatedEventPublishingSpec
       probe.receiveMessages(2).foreach(_ shouldBe Done)
       persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id, DCA).persistenceId.id) shouldBe
       Seq("b1", "x1", "x2")
+    }
+
+    "make event metadata available in the interceptor of published events" in {
+      val id = nextEntityId()
+      val probe = createTestProbe[Any]()
+      val interceptProbe = createTestProbe[(String, Option[String])]()
+      val actor = spawnWithMetadataInterceptor(id, { (event, meta) =>
+        interceptProbe.ref ! (event -> meta)
+        Future.successful(Done)
+      })
+
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1", metadata = Some("meta"))
+      interceptProbe.expectMessage("b1" -> Some("meta"))
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 2L, "b2")
+      interceptProbe.expectMessage("b2" -> None)
+
+      actor ! MyReplicatedBehavior.Get(probe.ref)
+      probe.expectMessage(Set("b1", "b2"))
+    }
+
+    "not leak metadata of an ignored event" in {
+      val id = nextEntityId()
+      val probe = createTestProbe[Any]()
+      val interceptProbe = createTestProbe[(String, Option[String])]()
+      val actor = spawnWithMetadataInterceptor(id, { (event, meta) =>
+        interceptProbe.ref ! (event -> meta)
+        Future.successful(Done)
+      })
+
+      val event = publishedEvent(id, DCB, 1L, "b1", metadata = Some("meta"))
+      actor.asInstanceOf[ActorRef[Any]] ! event
+      interceptProbe.expectMessage("b1" -> Some("meta"))
+      actor ! MyReplicatedBehavior.Get(probe.ref)
+      probe.expectMessage(Set("b1"))
+
+      // a duplicate is intercepted and then ignored
+      actor.asInstanceOf[ActorRef[Any]] ! event
+      interceptProbe.expectMessage("b1" -> Some("meta"))
+      actor ! MyReplicatedBehavior.GetMetadata(probe.ref)
+      probe.expectMessage(None)
+      persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id, DCA).persistenceId.id) shouldBe Seq("b1")
+    }
+
+    "not leak metadata of an ignored event with a delayed interceptor" in {
+      val id = nextEntityId()
+      val probe = createTestProbe[Any]()
+      val interceptProbe = createTestProbe[(String, Option[String], Promise[Done])]()
+      val actor = spawnWithMetadataInterceptor(id, { (event, meta) =>
+        val intercepted = Promise[Done]()
+        interceptProbe.ref ! ((event, meta, intercepted))
+        intercepted.future
+      })
+
+      val event = publishedEvent(id, DCB, 1L, "b1", metadata = Some("meta"))
+      actor.asInstanceOf[ActorRef[Any]] ! event
+      val (_, meta1, intercepted1) = interceptProbe.receiveMessage()
+      meta1 shouldBe Some("meta")
+      intercepted1.success(Done)
+      actor ! MyReplicatedBehavior.Get(probe.ref)
+      probe.expectMessage(Set("b1"))
+
+      // a duplicate is intercepted and then ignored, the command is stashed until then
+      actor.asInstanceOf[ActorRef[Any]] ! event
+      val (_, meta2, intercepted2) = interceptProbe.receiveMessage()
+      meta2 shouldBe Some("meta")
+      actor ! MyReplicatedBehavior.GetMetadata(probe.ref)
+      intercepted2.success(Done)
+      probe.expectMessage(None)
+      persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id, DCA).persistenceId.id) shouldBe Seq("b1")
     }
 
   }
