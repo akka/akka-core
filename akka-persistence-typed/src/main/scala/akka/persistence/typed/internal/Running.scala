@@ -353,14 +353,15 @@ private[akka] object Running {
       }
     }
 
+    // Unstash the next message only when the event is ignored. When the event is persisted,
+    // PersistingEvents unstashes after the write.
     def onPublishedEvent(state: Running.RunningState[S], event: PublishedEventImpl): Behavior[InternalProtocol] = {
-      var asyncWait: Boolean = false
-      val newBehavior: Behavior[InternalProtocol] = setup.replication match {
+      setup.replication match {
         case None =>
           setup.internalLogger.warn(
             "Received published event for [{}] but not an Replicated Event Sourcing actor, dropping",
             event.persistenceId)
-          this
+          tryUnstashOne(this)
 
         case Some(replication) =>
           event.replicatedMetaData match {
@@ -368,7 +369,7 @@ private[akka] object Running {
               setup.internalLogger.warn(
                 "Received published event for [{}] but with no replicated metadata, dropping",
                 event.persistenceId)
-              this
+              tryUnstashOne(this)
             case Some(replicatedEventMetaData) =>
               setup.replicationInterceptor match {
                 case Some(interceptor) =>
@@ -384,7 +385,6 @@ private[akka] object Running {
                       onPublishedEvent(state, replication, replicatedEventMetaData, event)
                     case _ =>
                       // failed or not ready
-                      asyncWait = true
                       waitAsyncReplicationIntercept(
                         state,
                         asyncInterceptResult,
@@ -398,8 +398,6 @@ private[akka] object Running {
 
           }
       }
-      if (!asyncWait) tryUnstashOne(newBehavior)
-      else newBehavior
     }
 
     private def onPublishedEvent(
@@ -413,7 +411,7 @@ private[akka] object Running {
       val originReplicaId = replicatedMetadata.replicaId
       if (!setup.persistenceId.id.startsWith(idPrefix)) {
         log.warn("Ignoring published replicated event for the wrong actor [{}]", event.persistenceId)
-        this
+        tryUnstashOne(this)
       } else if (originReplicaId == replication.replicaId) {
         if (log.isDebugEnabled)
           log.debug(
@@ -421,7 +419,7 @@ private[akka] object Running {
             event.sequenceNumber,
             originReplicaId)
         event.replyTo.foreach(_ ! Done) // probably won't happen
-        this
+        tryUnstashOne(this)
       } else {
         val seenSequenceNr = state.seenPerReplica.getOrElse(originReplicaId, 0L)
         if (seenSequenceNr >= event.sequenceNumber) {
@@ -433,7 +431,7 @@ private[akka] object Running {
               originReplicaId,
               state.seenPerReplica)
           event.replyTo.foreach(_ ! Done)
-          this
+          tryUnstashOne(this)
         } else if (event.lossyTransport && event.sequenceNumber != (seenSequenceNr + 1)) {
           // Lossy transport/opportunistic replication cannot allow gaps in sequence
           // numbers (message lost or query and direct replication out of sync, should heal up by itself
@@ -446,7 +444,7 @@ private[akka] object Running {
               originReplicaId,
               seenSequenceNr + 1)
           }
-          this
+          tryUnstashOne(this)
         } else {
           if (log.isTraceEnabled) {
             log.trace(

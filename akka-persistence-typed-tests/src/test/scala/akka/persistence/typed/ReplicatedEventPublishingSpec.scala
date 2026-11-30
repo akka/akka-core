@@ -15,12 +15,17 @@ import akka.actor.typed.Behavior
 import akka.actor.typed.scaladsl.Behaviors
 import akka.persistence.testkit.PersistenceTestKitPlugin
 import akka.persistence.testkit.query.scaladsl.PersistenceTestKitReadJournal
+import akka.persistence.testkit.scaladsl.PersistenceTestKit
+import akka.persistence.typed.internal.InternalProtocol.ReplicatedEventEnvelope
+import akka.persistence.typed.internal.ReplicatedEvent
+import akka.persistence.typed.internal.ReplicatedEventAck
 import akka.persistence.typed.internal.{ ReplicatedPublishedEventMetaData, VersionVector }
 import akka.persistence.typed.scaladsl.Effect
 import akka.persistence.typed.scaladsl.EventSourcedBehavior
 import akka.persistence.typed.scaladsl.ReplicatedEventSourcing
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.concurrent.Promise
 import scala.concurrent.duration.DurationInt
 
 import akka.persistence.typed.scaladsl.EventWithMetadata
@@ -32,6 +37,8 @@ object ReplicatedEventPublishingSpec {
   object MyReplicatedBehavior {
     trait Command
     case class Add(text: String, replyTo: ActorRef[Done]) extends Command
+    // Persists the text when the future is completed. Messages that arrive before that are stashed.
+    case class AddWhen(text: String, when: Future[Done], replyTo: ActorRef[Done]) extends Command
     case class Get(replyTo: ActorRef[Set[String]]) extends Command
     case object Stop extends Command
 
@@ -60,6 +67,10 @@ object ReplicatedEventPublishingSpec {
                       ctx.log.debug("Ack:ing [{}]", string)
                       replyTo ! Done
                     }
+                  case AddWhen(string, when, replyTo) =>
+                    Effect.async[String, Set[String]](
+                      when.map(_ => Effect.persist[String, Set[String]](string).thenRun(_ => replyTo ! Done))(
+                        ExecutionContext.parasitic))
                   case Get(replyTo) =>
                     replyTo ! state
                     Effect.none
@@ -113,6 +124,23 @@ class ReplicatedEventPublishingSpec
   }
 
   import ReplicatedEventPublishingSpec._
+
+  private val persistenceTestKit = PersistenceTestKit(system)
+
+  // without reply address, as from a lossy transport
+  private def publishedEvent(
+      entityId: String,
+      origin: ReplicaId,
+      seqNr: Long,
+      event: String,
+      entityType: String = EntityType): internal.PublishedEventImpl =
+    internal.PublishedEventImpl(
+      ReplicationId(entityType, entityId, origin).persistenceId,
+      seqNr,
+      event,
+      System.currentTimeMillis(),
+      Some(new ReplicatedPublishedEventMetaData(origin, VersionVector(origin.id, seqNr), None)),
+      None)
 
   "An Replicated Event Sourced actor" must {
     "move forward when a published event from a replica is received" in {
@@ -498,6 +526,148 @@ class ReplicatedEventPublishingSpec
 
       actor ! MyReplicatedBehavior.Get(probe.ref)
       probe.expectMessage(Set("one", "TWO-1", "TWO-2", "TWO-3", "three"))
+    }
+
+    "handle stashed commands in order after a published event" in {
+      val probe = createTestProbe[Any]()
+
+      val id1 = nextEntityId()
+      val actor1 = spawn(MyReplicatedBehavior(id1, DCA, Set(DCA, DCB)))
+      actor1 ! MyReplicatedBehavior.Get(probe.ref)
+      probe.expectMessage(Set.empty[String])
+
+      val when1 = Promise[Done]()
+      actor1 ! MyReplicatedBehavior.AddWhen("first", when1.future, probe.ref)
+      actor1.asInstanceOf[ActorRef[Any]] ! publishedEvent(id1, DCB, 1L, "b1")
+      (1 to 4).foreach(n => actor1 ! MyReplicatedBehavior.Add(s"c$n", probe.ref))
+      when1.success(Done)
+
+      probe.receiveMessages(5).foreach(_ shouldBe Done)
+      persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id1, DCA).persistenceId.id) shouldBe
+      Seq("first", "b1", "c1", "c2", "c3", "c4")
+
+      // two published events from different replicas
+      val id2 = nextEntityId()
+      val actor2 = spawn(MyReplicatedBehavior(id2, DCA, Set(DCA, DCB, DCC)))
+      actor2 ! MyReplicatedBehavior.Get(probe.ref)
+      probe.expectMessage(Set.empty[String])
+
+      val when2 = Promise[Done]()
+      actor2 ! MyReplicatedBehavior.AddWhen("first", when2.future, probe.ref)
+      actor2.asInstanceOf[ActorRef[Any]] ! publishedEvent(id2, DCB, 1L, "b1")
+      actor2.asInstanceOf[ActorRef[Any]] ! publishedEvent(id2, DCC, 1L, "c1")
+      actor2 ! MyReplicatedBehavior.Add("x1", probe.ref)
+      actor2 ! MyReplicatedBehavior.Add("x2", probe.ref)
+      when2.success(Done)
+
+      probe.receiveMessages(3).foreach(_ shouldBe Done)
+      persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id2, DCA).persistenceId.id) shouldBe
+      Seq("first", "b1", "c1", "x1", "x2")
+    }
+
+    "not lose replicated events that were stashed behind a published event" in {
+      val id = nextEntityId()
+      val actor = spawn(MyReplicatedBehavior(id, DCA, Set(DCA, DCB, DCC)))
+      val probe = createTestProbe[Any]()
+      val ackProbe = createTestProbe[ReplicatedEventAck.type]()
+      actor ! MyReplicatedBehavior.Get(probe.ref)
+      probe.expectMessage(Set.empty[String])
+
+      // an event from the replication stream is ignored when a later event of the same replica has been handled
+      def fromStream(seqNr: Long, event: String) =
+        ReplicatedEventEnvelope(ReplicatedEvent(event, None, DCB, seqNr, VersionVector(DCB.id, seqNr)), ackProbe.ref)
+
+      val when = Promise[Done]()
+      actor ! MyReplicatedBehavior.AddWhen("first", when.future, probe.ref)
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCC, 1L, "c1")
+      actor.asInstanceOf[ActorRef[Any]] ! fromStream(1L, "b1")
+      actor.asInstanceOf[ActorRef[Any]] ! fromStream(2L, "b2")
+      actor ! MyReplicatedBehavior.Get(probe.ref)
+      when.success(Done)
+
+      probe.expectMessage(Done)
+      probe.receiveMessage() // the state, when all stashed messages before the Get have been handled
+      persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id, DCA).persistenceId.id) shouldBe
+      Seq("first", "c1", "b1", "b2")
+    }
+
+    // each published event is ignored after the interceptor has completed
+    Seq(
+      "a duplicate" -> ((id: String) => publishedEvent(id, DCB, 1L, "b1-again")),
+      "an event of the own replica" -> ((id: String) => publishedEvent(id, DCA, 1L, "a1")),
+      "a gap" -> ((id: String) => publishedEvent(id, DCB, 3L, "b3")),
+      "the wrong actor" -> ((id: String) => publishedEvent(id, DCB, 2L, "b2", entityType = "OtherType"))).foreach {
+      case (reason, ignoredEvent) =>
+        s"handle commands after an ignored published event with a delayed interceptor, for $reason" in {
+          val id = nextEntityId()
+          val probe = createTestProbe[Any]()
+          val interceptProbe = createTestProbe[Promise[Done]]()
+          val actor =
+            spawn(MyReplicatedBehavior(id, DCA, Set(DCA, DCB), modifyBehavior = _.withReplicatedEventInterceptor {
+              (_, _, _, _) =>
+                val intercepted = Promise[Done]()
+                interceptProbe.ref ! intercepted
+                intercepted.future
+            }))
+
+          actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1")
+          interceptProbe.receiveMessage().success(Done)
+          actor ! MyReplicatedBehavior.Get(probe.ref)
+          probe.expectMessage(Set("b1"))
+
+          actor.asInstanceOf[ActorRef[Any]] ! ignoredEvent(id)
+          val intercepted = interceptProbe.receiveMessage()
+          actor ! MyReplicatedBehavior.Add("x1", probe.ref)
+          actor ! MyReplicatedBehavior.Add("x2", probe.ref)
+          intercepted.success(Done)
+
+          probe.receiveMessages(2).foreach(_ shouldBe Done)
+          persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id, DCA).persistenceId.id) shouldBe
+          Seq("b1", "x1", "x2")
+        }
+    }
+
+    "handle many ignored published events in the stash" in {
+      val id = nextEntityId()
+      val actor = spawn(MyReplicatedBehavior(id, DCA, Set(DCA, DCB)))
+      val probe = createTestProbe[Any]()
+      actor ! MyReplicatedBehavior.Get(probe.ref)
+      probe.expectMessage(Set.empty[String])
+
+      val when = Promise[Done]()
+      actor ! MyReplicatedBehavior.AddWhen("first", when.future, probe.ref)
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1")
+      // enough duplicates to overflow the stack without the limit of recursive unstash, and fewer than stash-capacity
+      (1 to 3000).foreach(_ => actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1"))
+      actor ! MyReplicatedBehavior.Add("x1", probe.ref)
+      actor ! MyReplicatedBehavior.Add("x2", probe.ref)
+      when.success(Done)
+
+      probe.receiveMessages(3).foreach(_ shouldBe Done)
+      persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id, DCA).persistenceId.id) shouldBe
+      Seq("first", "b1", "x1", "x2")
+    }
+
+    "handle stashed commands after a published event with a delayed interceptor that persists the event" in {
+      val id = nextEntityId()
+      val probe = createTestProbe[Any]()
+      val interceptProbe = createTestProbe[Promise[Done]]()
+      val actor = spawn(MyReplicatedBehavior(id, DCA, Set(DCA, DCB), modifyBehavior = _.withReplicatedEventInterceptor {
+        (_, _, _, _) =>
+          val intercepted = Promise[Done]()
+          interceptProbe.ref ! intercepted
+          intercepted.future
+      }))
+
+      actor.asInstanceOf[ActorRef[Any]] ! publishedEvent(id, DCB, 1L, "b1")
+      val intercepted = interceptProbe.receiveMessage()
+      actor ! MyReplicatedBehavior.Add("x1", probe.ref)
+      actor ! MyReplicatedBehavior.Add("x2", probe.ref)
+      intercepted.success(Done)
+
+      probe.receiveMessages(2).foreach(_ shouldBe Done)
+      persistenceTestKit.persistedInStorage(ReplicationId(EntityType, id, DCA).persistenceId.id) shouldBe
+      Seq("b1", "x1", "x2")
     }
 
   }
