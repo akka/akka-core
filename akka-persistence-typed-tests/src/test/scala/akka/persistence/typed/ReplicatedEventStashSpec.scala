@@ -34,6 +34,7 @@ import akka.persistence.typed.internal.PublishedEventImpl
 import akka.persistence.typed.internal.ReplicatedEvent
 import akka.persistence.typed.internal.ReplicatedEventAck
 import akka.persistence.typed.internal.ReplicatedPublishedEventMetaData
+import akka.persistence.typed.internal.Running
 import akka.persistence.typed.internal.VersionVector
 import akka.persistence.typed.scaladsl.Effect
 import akka.persistence.typed.scaladsl.EventSourcedBehavior
@@ -291,12 +292,13 @@ class ReplicatedEventStashSpec
           actor ! AddWhen("first", when.future, probe.ref)
           actor ! SendToSelf(event(id, probe.ref))
           // more than the limit of recursive unstash
-          (1 to 150).foreach(_ => actor ! Get(getProbe.ref))
+          val gets = Running.MaxRecursiveUnstash + 50
+          (1 to gets).foreach(_ => actor ! Get(getProbe.ref))
           actor ! Add("x1", probe.ref)
           when.success(Done)
 
           probe.receiveMessages(2) shouldBe Seq(Done, Done)
-          getProbe.receiveMessages(150)
+          getProbe.receiveMessages(gets)
           // handled when the event has been persisted
           actor ! Get(getProbe.ref)
           getProbe.receiveMessage()

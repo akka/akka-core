@@ -99,7 +99,7 @@ import akka.util.Timeout
 @InternalApi
 private[akka] object Running {
 
-  private val MaxRecursiveUnstash = 100
+  private[akka] val MaxRecursiveUnstash = 100
 
   final case class RunningState[State](
       seqNr: Long,
