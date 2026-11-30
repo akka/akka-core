@@ -94,6 +94,19 @@ class ReplicatedEventStopSpec
       intercepted.future
     }
 
+  // Receives the future of an interceptor call when the actor waits for it. The reply to GetVersion comes after the
+  // actor has handled the event that called the interceptor. Without it, the test can complete the future before the
+  // actor looks at it, and then the actor does not wait.
+  private def receiveInterceptorCall(
+      actor: ActorRef[MyReplicatedBehavior.Command],
+      interceptProbe: TestProbe[Promise[Done]]): Promise[Done] = {
+    val intercepted = interceptProbe.receiveMessage()
+    val versionProbe = createTestProbe[VersionVector]()
+    send(actor, EventSourcedBehaviorImpl.GetVersion(versionProbe.ref))
+    versionProbe.receiveMessage()
+    intercepted
+  }
+
   // events that call the interceptor and are persisted
   private val interceptedEvents: Seq[(String, String => Any)] = Seq(
     "an event from the replication stream" -> (_ => streamEvent(DCB, 1L, "b1")),
@@ -141,7 +154,7 @@ class ReplicatedEventStopSpec
           val actor = spawn(MyReplicatedBehavior(id, DCA, Set(DCA, DCB), delayedInterceptor(interceptProbe)))
 
           send(actor, event(id))
-          val intercepted = interceptProbe.receiveMessage()
+          val intercepted = receiveInterceptorCall(actor, interceptProbe)
           actor.toClassic ! PoisonPill
           intercepted.success(Done)
 
@@ -156,7 +169,7 @@ class ReplicatedEventStopSpec
           val actor = spawn(MyReplicatedBehavior(id, DCA, Set(DCA, DCB), delayedInterceptor(interceptProbe)))
 
           send(actor, event(id))
-          val intercepted = interceptProbe.receiveMessage()
+          val intercepted = receiveInterceptorCall(actor, interceptProbe)
           actor ! Add("x1", probe.ref)
           actor.toClassic ! PoisonPill
           // dropped, because it is received after the PoisonPill
@@ -181,7 +194,7 @@ class ReplicatedEventStopSpec
           }
 
           send(actor, ignoredEvent(id))
-          val intercepted = interceptProbe.receiveMessage()
+          val intercepted = receiveInterceptorCall(actor, interceptProbe)
           actor.toClassic ! PoisonPill
           intercepted.success(Done)
 
@@ -273,7 +286,7 @@ class ReplicatedEventStopSpec
           val actor = spawn(MyReplicatedBehavior(id, DCA, Set(DCA, DCB), delayedInterceptor(interceptProbe)))
 
           send(actor, event(id))
-          val intercepted = interceptProbe.receiveMessage()
+          val intercepted = receiveInterceptorCall(actor, interceptProbe)
           LoggingTestKit.error[TestException].withMessageContains("failed later").expect {
             intercepted.failure(TestException("failed later"))
           }
@@ -292,7 +305,7 @@ class ReplicatedEventStopSpec
           .onFailure[TestException](SupervisorStrategy.restart))
 
       send(actor, publishedEvent(id, DCB, 1L, "b1"))
-      val intercepted1 = interceptProbe.receiveMessage()
+      val intercepted1 = receiveInterceptorCall(actor, interceptProbe)
       LoggingTestKit.error[TestException].withMessageContains("failed future").expect {
         intercepted1.failure(TestException("failed future"))
       }
