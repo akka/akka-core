@@ -1220,6 +1220,12 @@ private[akka] object Running {
 
   // ===============================================
 
+  // For the states that do not handle replicated events. HandlingCommands acknowledges the event, or replies to the
+  // published event, when it handles the event after unstash.
+  private def stashReplicatedEvent(state: RunningState[S], event: InternalProtocol): Behavior[InternalProtocol] =
+    if (state.receivedPoisonPill) Behaviors.unhandled
+    else stashInternal(event)
+
   /** INTERNAL API */
   @InternalApi private[akka] class StoringSnapshot(
       state: RunningState[S],
@@ -1320,6 +1326,10 @@ private[akka] object Running {
           case _ =>
             onDeleteSnapshotResponse(response, state.state)
         }
+      case re: ReplicatedEventEnvelope[E @unchecked] =>
+        stashReplicatedEvent(state, re)
+      case pe: PublishedEventImpl =>
+        stashReplicatedEvent(state, pe)
       case get: GetState[S @unchecked] =>
         stashInternal(get)
       case get: GetSeenSequenceNr =>
@@ -1373,6 +1383,10 @@ private[akka] object Running {
         tryUnstashOne(new HandlingCommands(state))
       case cmd: IncomingCommand[C] @unchecked =>
         onCommand(cmd)
+      case re: ReplicatedEventEnvelope[E @unchecked] =>
+        stashReplicatedEvent(state, re)
+      case pe: PublishedEventImpl =>
+        stashReplicatedEvent(state, pe)
       case get: GetState[S @unchecked] =>
         stashInternal(get)
       case get: GetSeenSequenceNr =>
