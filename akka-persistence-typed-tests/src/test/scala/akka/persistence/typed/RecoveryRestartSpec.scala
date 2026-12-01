@@ -1,0 +1,281 @@
+/*
+ * Copyright (C) 2025 Lightbend Inc. <https://www.lightbend.com>
+ */
+
+package akka.persistence.typed
+
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+import scala.concurrent.ExecutionContext
+import scala.concurrent.Future
+import scala.concurrent.Promise
+import scala.concurrent.duration._
+
+import com.typesafe.config.Config
+import com.typesafe.config.ConfigFactory
+import org.scalatest.wordspec.AnyWordSpecLike
+
+import akka.Done
+import akka.actor.ExtendedActorSystem
+import akka.actor.testkit.typed.scaladsl.LogCapturing
+import akka.actor.testkit.typed.scaladsl.ManualTime
+import akka.actor.testkit.typed.scaladsl.ScalaTestWithActorTestKit
+import akka.actor.testkit.typed.scaladsl.TestProbe
+import akka.actor.typed.ActorRef
+import akka.actor.typed.Behavior
+import akka.actor.typed.DeathPactException
+import akka.actor.typed.SupervisorStrategy
+import akka.actor.typed.scaladsl.Behaviors
+import akka.actor.typed.scaladsl.adapter._
+import akka.persistence.Persistence
+import akka.persistence.RecoveryPermitter.RecoveryPermitGranted
+import akka.persistence.RecoveryPermitter.RequestRecoveryPermit
+import akka.persistence.RecoveryPermitter.ReturnRecoveryPermit
+import akka.persistence.SelectedSnapshot
+import akka.persistence.SnapshotMetadata
+import akka.persistence.SnapshotSelectionCriteria
+import akka.persistence.journal.inmem.InmemJournal
+import akka.persistence.snapshot.SnapshotStore
+import akka.persistence.state.DurableStateStoreProvider
+import akka.persistence.state.javadsl.{ DurableStateStore => JDurableStateStore }
+import akka.persistence.state.scaladsl.DurableStateStore
+import akka.persistence.state.scaladsl.GetObjectResult
+import akka.persistence.testkit.state.javadsl.{
+  PersistenceTestKitDurableStateStore => JPersistenceTestKitDurableStateStore
+}
+import akka.persistence.testkit.state.scaladsl.PersistenceTestKitDurableStateStore
+import akka.persistence.typed.scaladsl.Effect
+import akka.persistence.typed.scaladsl.EventSourcedBehavior
+import akka.persistence.typed.state.scaladsl.{ Effect => DurableStateEffect }
+import akka.persistence.typed.state.scaladsl.DurableStateBehavior
+
+object RecoveryRestartSpec {
+
+  // The test blocks the calls of a plugin for a persistence id, and completes the promise to let them continue.
+  object PluginCalls {
+    val LoadSnapshot = "loadSnapshot"
+    val ReadHighestSequenceNr = "readHighestSequenceNr"
+    val GetObject = "getObject"
+
+    private val blocked = new ConcurrentHashMap[(String, String), Promise[Done]]()
+    private val counts = new ConcurrentHashMap[(String, String), AtomicInteger]()
+
+    def block(call: String, persistenceId: PersistenceId): Promise[Done] = {
+      val promise = Promise[Done]()
+      blocked.put(call -> persistenceId.id, promise)
+      promise
+    }
+
+    def count(call: String, persistenceId: PersistenceId): Int =
+      Option(counts.get(call -> persistenceId.id)).fold(0)(_.get)
+
+    // Counts the call, and delays the result while the call is blocked.
+    def delayed[T](call: String, persistenceId: String)(result: Future[T]): Future[T] = {
+      counts.computeIfAbsent(call -> persistenceId, _ => new AtomicInteger).incrementAndGet()
+      blocked.get(call -> persistenceId) match {
+        case null    => result
+        case promise => promise.future.flatMap(_ => result)(ExecutionContext.parasitic)
+      }
+    }
+  }
+
+  class BlockingJournal extends InmemJournal {
+    override def asyncReadHighestSequenceNr(persistenceId: String, fromSequenceNr: Long): Future[Long] =
+      PluginCalls.delayed(PluginCalls.ReadHighestSequenceNr, persistenceId)(
+        super.asyncReadHighestSequenceNr(persistenceId, fromSequenceNr))
+  }
+
+  class BlockingSnapshotStore extends SnapshotStore {
+    // the latest snapshot of each persistence id
+    private val snapshots = new ConcurrentHashMap[String, SelectedSnapshot]()
+
+    override def loadAsync(
+        persistenceId: String,
+        criteria: SnapshotSelectionCriteria): Future[Option[SelectedSnapshot]] =
+      PluginCalls.delayed(PluginCalls.LoadSnapshot, persistenceId)(
+        Future.successful(Option(snapshots.get(persistenceId)).filter(s => criteria.matches(s.metadata))))
+
+    override def saveAsync(metadata: SnapshotMetadata, snapshot: Any): Future[Unit] = {
+      snapshots.put(metadata.persistenceId, SelectedSnapshot(metadata, snapshot))
+      Future.successful(())
+    }
+
+    override def deleteAsync(metadata: SnapshotMetadata): Future[Unit] = {
+      snapshots.computeIfPresent(
+        metadata.persistenceId,
+        (_, s) => if (s.metadata.sequenceNr == metadata.sequenceNr) null else s)
+      Future.successful(())
+    }
+
+    override def deleteAsync(persistenceId: String, criteria: SnapshotSelectionCriteria): Future[Unit] = {
+      snapshots.computeIfPresent(persistenceId, (_, s) => if (criteria.matches(s.metadata)) null else s)
+      Future.successful(())
+    }
+  }
+
+  class BlockingDurableStateStore(system: ExtendedActorSystem)
+      extends PersistenceTestKitDurableStateStore[Any](system) {
+    override def getObject(persistenceId: String): Future[GetObjectResult[Any]] =
+      PluginCalls.delayed(PluginCalls.GetObject, persistenceId)(super.getObject(persistenceId))
+  }
+
+  class BlockingDurableStateStoreProvider(system: ExtendedActorSystem) extends DurableStateStoreProvider {
+    private val store = new BlockingDurableStateStore(system)
+
+    override def scaladslDurableStateStore(): DurableStateStore[Any] = store
+
+    override def javadslDurableStateStore(): JDurableStateStore[AnyRef] =
+      new JPersistenceTestKitDurableStateStore[AnyRef](store.asInstanceOf[PersistenceTestKitDurableStateStore[AnyRef]])
+  }
+
+  // Config of the blocking plugins, with recovery timeouts of 3 seconds.
+  val pluginConfig: Config = ConfigFactory.parseString(s"""
+    akka.persistence.journal.plugin = "blocking-journal"
+    akka.persistence.snapshot-store.plugin = "blocking-snapshot-store"
+    akka.persistence.state.plugin = "blocking-state-store"
+    blocking-journal {
+      class = "${classOf[BlockingJournal].getName}"
+      recovery-event-timeout = 3s
+    }
+    blocking-snapshot-store.class = "${classOf[BlockingSnapshotStore].getName}"
+    blocking-state-store {
+      class = "${classOf[BlockingDurableStateStoreProvider].getName}"
+      recovery-timeout = 3s
+    }
+    """)
+
+  val config: Config =
+    ManualTime.config.withFallback(ConfigFactory.parseString("""
+      akka.persistence.max-concurrent-recoveries = 2
+      """)).withFallback(pluginConfig)
+
+  final case class Ping(replyTo: ActorRef[Done])
+
+  // The entity fails with a DeathPactException when the test stops the child.
+  def withChild(childProbe: ActorRef[ActorRef[Done]])(entity: => Behavior[Ping]): Behavior[Ping] =
+    Behaviors.setup { ctx =>
+      val child = ctx.spawnAnonymous(Behaviors.receiveMessage[Done](_ => Behaviors.stopped))
+      ctx.watch(child)
+      childProbe ! child
+      entity
+    }
+
+  def eventSourced(persistenceId: PersistenceId, childProbe: ActorRef[ActorRef[Done]]): Behavior[Ping] =
+    withChild(childProbe) {
+      EventSourcedBehavior[Ping, String, String](
+        persistenceId,
+        "",
+        (_, ping) => Effect.none[String, String].thenRun(_ => ping.replyTo ! Done),
+        (state, _) => state)
+    }
+
+  def durableState(persistenceId: PersistenceId, childProbe: ActorRef[ActorRef[Done]]): Behavior[Ping] =
+    withChild(childProbe) {
+      DurableStateBehavior[Ping, String](
+        persistenceId,
+        "",
+        (_, ping) => DurableStateEffect.none[String].thenRun(_ => ping.replyTo ! Done))
+    }
+
+  final case class Kind(name: String, behavior: (PersistenceId, ActorRef[ActorRef[Done]]) => Behavior[Ping])
+  val EventSourced = Kind("event sourced", eventSourced)
+  val DurableState = Kind("durable state", durableState)
+
+  // a recovery phase, and the plugin call that keeps the entity in it
+  final case class Phase(name: String, kind: Kind, call: String)
+  val RecoveryPhases: Seq[Phase] = Seq(
+    Phase("loading the snapshot", EventSourced, PluginCalls.LoadSnapshot),
+    Phase("replaying events", EventSourced, PluginCalls.ReadHighestSequenceNr),
+    Phase("recovering durable state", DurableState, PluginCalls.GetObject))
+}
+
+class RecoveryRestartSpec
+    extends ScalaTestWithActorTestKit(RecoveryRestartSpec.config)
+    with AnyWordSpecLike
+    with LogCapturing {
+
+  import RecoveryRestartSpec._
+
+  private val permitter = Persistence(system.toClassic).recoveryPermitter
+
+  private var pidCounter = 0
+  private def nextPid(): PersistenceId = {
+    pidCounter += 1
+    PersistenceId.ofUniqueId(s"recovery-restart-$pidCounter")
+  }
+
+  private def restartOnDeathPact(behavior: Behavior[Ping]): Behavior[Ping] =
+    Behaviors.supervise(behavior).onFailure[DeathPactException](SupervisorStrategy.restart)
+
+  private def takePermit(probe: TestProbe[Any]): Unit = {
+    permitter.tell(RequestRecoveryPermit, probe.ref.toClassic)
+    probe.expectMessage(RecoveryPermitGranted)
+  }
+
+  private def returnPermit(probe: TestProbe[Any]): Unit =
+    permitter.tell(ReturnRecoveryPermit, probe.ref.toClassic)
+
+  // Takes the free permits, checks that one more request waits, and returns them all.
+  private def expectFreePermits(n: Int): Unit = {
+    val holders = (1 to n).map(_ => createTestProbe[Any]())
+    holders.foreach(takePermit)
+    val waiting = createTestProbe[Any]()
+    permitter.tell(RequestRecoveryPermit, waiting.ref.toClassic)
+    waiting.expectNoMessage(200.millis)
+    returnPermit(holders.head)
+    waiting.expectMessage(RecoveryPermitGranted)
+    (holders.tail :+ waiting).foreach(returnPermit)
+  }
+
+  private def awaitCalls(call: String, persistenceId: PersistenceId, n: Int): Unit =
+    createTestProbe[Any]().awaitAssert(PluginCalls.count(call, persistenceId) shouldBe n)
+
+  private def ping(entity: ActorRef[Ping]): Unit = {
+    val probe = createTestProbe[Done]()
+    entity ! Ping(probe.ref)
+    probe.expectMessage(Done)
+  }
+
+  "A persistent entity that is restarted" must {
+
+    Seq(EventSourced, DurableState).foreach { kind =>
+      s"not lose a permit when restarted while waiting for it, ${kind.name}" in {
+        val holders = (1 to 2).map(_ => createTestProbe[Any]())
+        holders.foreach(takePermit)
+
+        val childProbe = createTestProbe[ActorRef[Done]]()
+        val entity = spawn(restartOnDeathPact(kind.behavior(nextPid(), childProbe.ref)))
+        childProbe.receiveMessage() ! Done
+        // restarted
+        childProbe.receiveMessage()
+
+        holders.foreach(returnPermit)
+        ping(entity)
+        testKit.stop(entity)
+        expectFreePermits(2)
+      }
+    }
+
+    RecoveryPhases.foreach { phase =>
+      s"not lose a permit when restarted while ${phase.name}" in {
+        val pid = nextPid()
+        val blocked = PluginCalls.block(phase.call, pid)
+        val childProbe = createTestProbe[ActorRef[Done]]()
+        val entity = spawn(restartOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
+        val child = childProbe.receiveMessage()
+        awaitCalls(phase.call, pid, 1)
+
+        child ! Done
+        childProbe.receiveMessage()
+        awaitCalls(phase.call, pid, 2)
+
+        blocked.success(Done)
+        ping(entity)
+        expectFreePermits(2)
+        testKit.stop(entity)
+        expectFreePermits(2)
+      }
+    }
+  }
+}

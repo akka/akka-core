@@ -37,24 +37,35 @@ import akka.util.MessageBuffer
 @InternalApi private[akka] class RecoveryPermitter(maxPermits: Int) extends Actor with ActorLogging {
   import RecoveryPermitter._
 
-  private var usedPermits = 0
+  // actors that have been granted a permit that they have not returned
+  private var granted = Set.empty[ActorRef]
 
   @InternalStableApi
   private val pendingBuffer = MessageBuffer.empty
+  // same actors as in the pendingBuffer
+  private var pending = Set.empty[ActorRef]
   private var maxPendingStats = 0
 
   private val instrumentation = RecoveryPermitterInstrumentationProvider(context.system).instrumentation
 
   def receive: Actor.Receive = {
     case RequestRecoveryPermit =>
-      context.watch(sender())
-      if (usedPermits >= maxPermits) {
-        if (pendingBuffer.isEmpty)
-          log.debug("Exceeded max-concurrent-recoveries [{}]. First pending {}", maxPermits, sender())
-        pendingBuffer.append(RequestRecoveryPermit, sender())
-        maxPendingStats = math.max(maxPendingStats, pendingBuffer.size)
-      } else {
-        recoveryPermitGranted(sender())
+      // An actor that is restarted requests a permit again.
+      val ref = sender()
+      if (granted.contains(ref)) {
+        // the grant may have been lost with the previous incarnation
+        ref ! RecoveryPermitGranted
+      } else if (!pending.contains(ref)) {
+        context.watch(ref)
+        if (granted.size >= maxPermits) {
+          if (pendingBuffer.isEmpty)
+            log.debug("Exceeded max-concurrent-recoveries [{}]. First pending {}", maxPermits, ref)
+          pendingBuffer.append(RequestRecoveryPermit, ref)
+          pending += ref
+          maxPendingStats = math.max(maxPendingStats, pendingBuffer.size)
+        } else {
+          recoveryPermitGranted(ref)
+        }
       }
 
     case ReturnRecoveryPermit =>
@@ -62,34 +73,36 @@ import akka.util.MessageBuffer
 
     case Terminated(ref) =>
       // pre-mature termination should be rare
-      val before = pendingBuffer.size
-      pendingBuffer.filterNot { case (_, r) => r == ref }
-      if (before == pendingBuffer.size)
-        onReturnRecoveryPermit(ref) // it wasn't pending, so return permit
+      onReturnRecoveryPermit(ref)
   }
 
   private def onReturnRecoveryPermit(ref: ActorRef): Unit = {
-    usedPermits -= 1
     context.unwatch(ref)
-    if (usedPermits < 0) throw new IllegalStateException(s"permits must not be negative (returned by: ${ref})")
-    if (!pendingBuffer.isEmpty) {
-      val ref = pendingBuffer.head()._2
-      pendingBuffer.dropHead()
-      recoveryPermitGranted(ref)
+    if (pending.contains(ref)) {
+      pending -= ref
+      pendingBuffer.filterNot { case (_, r) => r == ref }
+    } else if (granted.contains(ref)) {
+      granted -= ref
+      if (!pendingBuffer.isEmpty) {
+        val next = pendingBuffer.head()._2
+        pendingBuffer.dropHead()
+        pending -= next
+        recoveryPermitGranted(next)
+      }
     }
     if (pendingBuffer.isEmpty && maxPendingStats > 0) {
       log.debug(
         "Drained pending recovery permit requests, max in progress was [{}], still [{}] in progress",
-        usedPermits + maxPendingStats,
-        usedPermits)
+        granted.size + maxPendingStats,
+        granted.size)
       maxPendingStats = 0
     }
-    instrumentation.recoveryPermitterStatus(self, maxPermits, usedPermits, pendingBuffer.size)
+    instrumentation.recoveryPermitterStatus(self, maxPermits, granted.size, pendingBuffer.size)
   }
 
   private def recoveryPermitGranted(ref: ActorRef): Unit = {
-    usedPermits += 1
-    instrumentation.recoveryPermitterStatus(self, maxPermits, usedPermits, pendingBuffer.size)
+    granted += ref
+    instrumentation.recoveryPermitterStatus(self, maxPermits, granted.size, pendingBuffer.size)
     ref ! RecoveryPermitGranted
   }
 

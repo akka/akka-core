@@ -68,6 +68,29 @@ class RecoveryPermitterSpec
     p.expectMsg(RecoveryPermitGranted)
   }
 
+  // a permitter with 3 permits that no other test uses
+  def newPermitter(): ActorRef = system.actorOf(RecoveryPermitter.props(3))
+
+  def requestPermit(permitter: ActorRef, p: TestProbe): Unit = {
+    permitter.tell(RequestRecoveryPermit, p.ref)
+    p.expectMsg(RecoveryPermitGranted)
+  }
+
+  def returnPermit(permitter: ActorRef, p: TestProbe): Unit =
+    permitter.tell(ReturnRecoveryPermit, p.ref)
+
+  // Takes the free permits, checks that one more request waits, and returns them all.
+  def expectFreePermits(permitter: ActorRef, n: Int): Unit = {
+    val holders = (1 to n).map(_ => TestProbe())
+    holders.foreach(requestPermit(permitter, _))
+    val waiting = TestProbe()
+    permitter.tell(RequestRecoveryPermit, waiting.ref)
+    waiting.expectNoMessage(100.millis)
+    returnPermit(permitter, holders.head)
+    waiting.expectMsg(RecoveryPermitGranted)
+    (holders.tail :+ waiting).foreach(returnPermit(permitter, _))
+  }
+
   "RecoveryPermitter" must {
     "grant permits up to the limit" in {
       requestPermit(p1)
@@ -186,6 +209,145 @@ class RecoveryPermitterSpec
       permitter.tell(ReturnRecoveryPermit, p1.ref)
       permitter.tell(ReturnRecoveryPermit, p2.ref)
       permitter.tell(ReturnRecoveryPermit, p4.ref)
+    }
+
+    "not take a second permit for an actor that requests again, while permits are free" in {
+      val permitter = newPermitter()
+      val p1 = TestProbe()
+      requestPermit(permitter, p1)
+      requestPermit(permitter, p1)
+      returnPermit(permitter, p1)
+
+      expectFreePermits(permitter, 3)
+    }
+
+    "not take a second permit for an actor that requests again, when all permits are used" in {
+      val permitter = newPermitter()
+      val p1, p2, p3, p4 = TestProbe()
+      requestPermit(permitter, p1)
+      requestPermit(permitter, p2)
+      requestPermit(permitter, p3)
+      permitter.tell(RequestRecoveryPermit, p4.ref)
+      p4.expectNoMessage(100.millis)
+
+      // granted at once, because it already holds a permit
+      requestPermit(permitter, p1)
+      p4.expectNoMessage(100.millis)
+
+      returnPermit(permitter, p1)
+      p4.expectMsg(RecoveryPermitGranted)
+
+      returnPermit(permitter, p2)
+      returnPermit(permitter, p3)
+      returnPermit(permitter, p4)
+      expectFreePermits(permitter, 3)
+    }
+
+    "keep the place of an actor that requests again while it waits" in {
+      val permitter = newPermitter()
+      val p1, p2, p3, p4, p5 = TestProbe()
+      requestPermit(permitter, p1)
+      requestPermit(permitter, p2)
+      requestPermit(permitter, p3)
+      permitter.tell(RequestRecoveryPermit, p4.ref)
+      permitter.tell(RequestRecoveryPermit, p5.ref)
+      permitter.tell(RequestRecoveryPermit, p4.ref)
+      p4.expectNoMessage(100.millis)
+      p5.expectNoMessage(10.millis)
+
+      returnPermit(permitter, p1)
+      p4.expectMsg(RecoveryPermitGranted)
+      p5.expectNoMessage(100.millis)
+
+      returnPermit(permitter, p2)
+      p5.expectMsg(RecoveryPermitGranted)
+
+      returnPermit(permitter, p3)
+      returnPermit(permitter, p4)
+      returnPermit(permitter, p5)
+      expectFreePermits(permitter, 3)
+      p4.expectNoMessage(100.millis)
+    }
+
+    "return the permit of an actor that requested again and then terminated, while it holds one" in {
+      val permitter = newPermitter()
+      val p1, p2, p3, p4 = TestProbe()
+      val actor = system.actorOf(TestActors.forwardActorProps(p1.ref))
+      permitter.tell(RequestRecoveryPermit, actor)
+      p1.expectMsg(RecoveryPermitGranted)
+      requestPermit(permitter, p2)
+      requestPermit(permitter, p3)
+      permitter.tell(RequestRecoveryPermit, p4.ref)
+      p4.expectNoMessage(100.millis)
+
+      permitter.tell(RequestRecoveryPermit, actor)
+      actor ! PoisonPill
+      p4.expectMsg(RecoveryPermitGranted)
+
+      returnPermit(permitter, p2)
+      returnPermit(permitter, p3)
+      returnPermit(permitter, p4)
+      expectFreePermits(permitter, 3)
+    }
+
+    "return the permit of an actor that requested again and then terminated, while it waits" in {
+      val permitter = newPermitter()
+      val p1, p2, p3, p4 = TestProbe()
+      requestPermit(permitter, p1)
+      requestPermit(permitter, p2)
+      requestPermit(permitter, p3)
+      val actor = system.actorOf(TestActors.forwardActorProps(p4.ref))
+      permitter.tell(RequestRecoveryPermit, actor)
+      permitter.tell(RequestRecoveryPermit, actor)
+      p4.expectNoMessage(100.millis)
+
+      val probe = TestProbe()
+      probe.watch(actor)
+      actor ! PoisonPill
+      probe.expectTerminated(actor)
+
+      returnPermit(permitter, p1)
+      returnPermit(permitter, p2)
+      returnPermit(permitter, p3)
+      expectFreePermits(permitter, 3)
+    }
+
+    "remove an actor that returns while it waits" in {
+      val permitter = newPermitter()
+      val p1, p2, p3, p4 = TestProbe()
+      requestPermit(permitter, p1)
+      requestPermit(permitter, p2)
+      requestPermit(permitter, p3)
+      permitter.tell(RequestRecoveryPermit, p4.ref)
+      p4.expectNoMessage(100.millis)
+
+      returnPermit(permitter, p4)
+      returnPermit(permitter, p1)
+      p4.expectNoMessage(100.millis)
+
+      returnPermit(permitter, p2)
+      returnPermit(permitter, p3)
+      expectFreePermits(permitter, 3)
+    }
+
+    "ignore a return from an actor without a permit" in {
+      val permitter = newPermitter()
+      val p1, p2, p3, p4, p5 = TestProbe()
+      requestPermit(permitter, p1)
+      requestPermit(permitter, p2)
+      requestPermit(permitter, p3)
+
+      returnPermit(permitter, p4)
+      permitter.tell(RequestRecoveryPermit, p5.ref)
+      p5.expectNoMessage(100.millis)
+
+      returnPermit(permitter, p1)
+      p5.expectMsg(RecoveryPermitGranted)
+
+      returnPermit(permitter, p2)
+      returnPermit(permitter, p3)
+      returnPermit(permitter, p5)
+      expectFreePermits(permitter, 3)
     }
   }
 
