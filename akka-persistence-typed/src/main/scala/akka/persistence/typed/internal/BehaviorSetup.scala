@@ -188,9 +188,9 @@ private[akka] final class BehaviorSetup[C, E, S](
   def onSignal[T](state: S, signal: Signal, catchAndLog: Boolean): Boolean = {
     val handled =
       try {
-        var handled = true
-        signalHandler.applyOrElse((state, signal), (_: (S, Signal)) => handled = false)
-        handled
+        var defined = true
+        signalHandler.applyOrElse((state, signal), (_: (S, Signal)) => defined = false)
+        defined
       } catch {
         case NonFatal(ex) =>
           if (catchAndLog) {
