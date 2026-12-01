@@ -194,9 +194,8 @@ private[akka] object Running {
             }
           }
           // needs to be outside of the restart source so that it actually cancels when terminating the replica
-          // Parallelism 1: the entity can drop an event, for example when its stash is full. A later event of the
-          // replica must then not be persisted, because the dropped event would count as seen and be lost. The ask
-          // times out instead, the stream fails, and the entity reads from the dropped event when it starts again.
+          // Parallelism 1: if the entity drops an event, for example on stash overflow, no later event of the
+          // replica is persisted. Otherwise the dropped event would count as seen and be lost.
           .via(ActorFlow
             .ask[EventEnvelope, ReplicatedEventEnvelope[E], ReplicatedEventAck.type](parallelism = 1)(ref) {
               (eventEnvelope, replyTo) =>
