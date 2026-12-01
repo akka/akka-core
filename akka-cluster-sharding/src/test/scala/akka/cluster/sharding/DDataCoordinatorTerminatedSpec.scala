@@ -18,6 +18,7 @@ import akka.cluster.ddata.LWWRegisterKey
 import akka.cluster.ddata.Replicator._
 import akka.cluster.sharding.ShardCoordinator.Internal._
 import akka.cluster.sharding.ShardRegion.ShardId
+import akka.dispatch.sysmsg.DeathWatchNotification
 import akka.testkit._
 
 object DDataCoordinatorTerminatedSpec {
@@ -31,6 +32,7 @@ object DDataCoordinatorTerminatedSpec {
     akka.cluster.sharding.rebalance-interval = 120s
     akka.cluster.sharding.shard-start-timeout = 120s
     akka.cluster.min-nr-of-members = 1
+    akka.cluster.down-removal-margin = 2s
   """)
 
   /**
@@ -66,7 +68,11 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
 
   private type CoordinatorUpdate = Update[LWWRegister[State]]
 
-  private case class Fixture(coordinator: ActorRef, replicatorProbe: TestProbe, strategy: TestAllocationStrategy)
+  private case class Fixture(
+      coordinator: ActorRef,
+      replicatorProbe: TestProbe,
+      strategy: TestAllocationStrategy,
+      rebalanceWorkerProbe: TestProbe)
 
   private var testCounter = 0
 
@@ -91,14 +97,18 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
     val typeName = nextTypeName()
     val strategy = new TestAllocationStrategy
     val replicatorProbe = TestProbe()
+    val rebalanceWorkerProbe = TestProbe()
     val coordinator = system.actorOf(
-      ShardCoordinator.props(
-        typeName,
-        ClusterShardingSettings(system),
-        strategy,
-        replicatorProbe.ref,
-        majorityMinCap = 0,
-        rememberEntitiesStoreProvider = None))
+      Props(
+        new DDataShardCoordinator(
+          typeName,
+          ClusterShardingSettings(system),
+          strategy,
+          replicatorProbe.ref,
+          majorityMinCap = 0,
+          rememberEntitiesStoreProvider = None) {
+          rebalanceWorkers += rebalanceWorkerProbe.ref
+        }).withDeploy(Deploy.local))
 
     // Bootstrap: respond to the initial ddata Get with empty state
     replicatorProbe.expectMsgType[Get[_]](5.seconds)
@@ -113,7 +123,7 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
       region
     }
 
-    try body(Fixture(coordinator, replicatorProbe, strategy), regions)
+    try body(Fixture(coordinator, replicatorProbe, strategy, rebalanceWorkerProbe), regions)
     finally system.stop(coordinator)
   }
 
@@ -148,6 +158,21 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
     probe.expectMsgType[ShardHome](5.seconds)
   }
 
+  private def registerProxy(coordinator: ActorRef, replicatorProbe: TestProbe): TestProbe = {
+    val proxy = TestProbe()
+    coordinator.tell(RegisterProxy(proxy.ref), proxy.ref)
+    completeNextUpdateExpecting[ShardRegionProxyRegistered](replicatorProbe).regionProxy should ===(proxy.ref)
+    proxy.expectMsgType[RegisterAck](5.seconds)
+    proxy
+  }
+
+  /** Expect a RegisterAck, skipping the ShardHomes that the coordinator sends to a registering region. */
+  private def expectRegisterAck(region: TestProbe): Unit =
+    region.fishForMessage(5.seconds) {
+      case _: RegisterAck => true
+      case _: ShardHomes  => false
+    }
+
   /** Stop an actor and wait for its Terminated to be dispatched to the coordinator. */
   private def stopAndWaitForTerminated(ref: ActorRef): Unit = {
     watch(ref)
@@ -171,7 +196,7 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
 
     "process Terminated during ddata update -- not silently dropped" in
     withFixture(regionCount = 2) { (f, regions) =>
-      val Fixture(coordinator, replicatorProbe, strategy) = f
+      val Fixture(coordinator, replicatorProbe, strategy, rebalanceWorkerProbe) = f
       val regionA = regions(0)
       val regionB = regions(1)
 
@@ -188,6 +213,8 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
 
       // Kill regionA while coordinator is busy with ddata
       stopAndWaitForTerminated(regionA.ref)
+      rebalanceWorkerProbe.expectMsg(ShardCoordinator.RebalanceWorker.ShardRegionTerminated(regionA.ref))
+      replicatorProbe.expectNoMessage(100.millis)
 
       // Complete s3 -> coordinator unstashes Terminated(regionA)
       completeInterceptedUpdate(replicatorProbe, pendingUpdate)
@@ -205,9 +232,105 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
       verifyProbe.expectMsgType[ShardHome](5.seconds).ref should ===(regionB.ref)
     }
 
+    "notify rebalance workers of RegionStopped, and handle it before a RebalanceDone caused by the notice" in
+    withFixture(regionCount = 2) { (f, regions) =>
+      val Fixture(coordinator, replicatorProbe, strategy, rebalanceWorkerProbe) = f
+      val regionA = regions(0)
+      val regionB = regions(1)
+
+      strategy.targetRegion = Some(regionA.ref)
+      allocateShard(coordinator, "s1", replicatorProbe)
+
+      strategy.targetRegion = Some(regionB.ref)
+      val s2Probe = TestProbe()
+      coordinator.tell(GetShardHome("s2"), s2Probe.ref)
+      val pendingUpdate = interceptNextUpdate(replicatorProbe)
+
+      coordinator ! RegionStopped(regionA.ref)
+      rebalanceWorkerProbe.expectMsg(ShardCoordinator.RebalanceWorker.ShardRegionTerminated(regionA.ref))
+      // the worker ends the hand-off because of the notice
+      coordinator.tell(createRebalanceDone("s1", true), ActorRef.noSender)
+      replicatorProbe.expectNoMessage(100.millis)
+
+      completeInterceptedUpdate(replicatorProbe, pendingUpdate)
+      s2Probe.expectMsgType[ShardHome](5.seconds)
+      // RegionStopped was stashed first, so it precedes RebalanceDone, which would otherwise deallocate s1.
+      completeNextUpdateExpecting[ShardRegionTerminated](replicatorProbe).region should ===(regionA.ref)
+      // RebalanceDone finds s1 already gone
+      replicatorProbe.expectNoMessage(500.millis)
+    }
+
+    "notify rebalance workers of delayed termination, and handle it before a RebalanceDone caused by the notice" in
+    withFixture(regionCount = 2) { (f, regions) =>
+      val Fixture(coordinator, replicatorProbe, strategy, rebalanceWorkerProbe) = f
+      val regionA = regions(0)
+      val regionB = regions(1)
+
+      strategy.targetRegion = Some(regionA.ref)
+      allocateShard(coordinator, "s1", replicatorProbe)
+
+      strategy.targetRegion = Some(regionB.ref)
+      val s2Probe = TestProbe()
+      coordinator.tell(GetShardHome("s2"), s2Probe.ref)
+      val pendingUpdate = interceptNextUpdate(replicatorProbe)
+
+      coordinator ! ShardCoordinator.DelayedShardRegionTerminated(regionA.ref)
+      rebalanceWorkerProbe.expectMsg(ShardCoordinator.RebalanceWorker.ShardRegionTerminated(regionA.ref))
+      // the worker ends the hand-off because of the notice
+      coordinator.tell(createRebalanceDone("s1", true), ActorRef.noSender)
+      replicatorProbe.expectNoMessage(100.millis)
+
+      completeInterceptedUpdate(replicatorProbe, pendingUpdate)
+      s2Probe.expectMsgType[ShardHome](5.seconds)
+      // The delayed termination was stashed first, so it precedes RebalanceDone for the same shard.
+      completeNextUpdateExpecting[ShardRegionTerminated](replicatorProbe).region should ===(regionA.ref)
+      // RebalanceDone finds s1 already gone
+      replicatorProbe.expectNoMessage(500.millis)
+    }
+
+    "notify rebalance workers of proxy Terminated before the ddata update completes" in
+    withFixture(regionCount = 1) { (f, regions) =>
+      val Fixture(coordinator, replicatorProbe, strategy, rebalanceWorkerProbe) = f
+      val region = regions.head
+      val proxy = registerProxy(coordinator, replicatorProbe)
+
+      strategy.targetRegion = Some(region.ref)
+      val shardProbe = TestProbe()
+      coordinator.tell(GetShardHome("s1"), shardProbe.ref)
+      val pendingUpdate = interceptNextUpdate(replicatorProbe)
+
+      stopAndWaitForTerminated(proxy.ref)
+      rebalanceWorkerProbe.expectMsg(ShardCoordinator.RebalanceWorker.ShardRegionTerminated(proxy.ref))
+      replicatorProbe.expectNoMessage(100.millis)
+
+      completeInterceptedUpdate(replicatorProbe, pendingUpdate)
+      shardProbe.expectMsgType[ShardHome](5.seconds)
+      completeNextUpdateExpecting[ShardRegionProxyTerminated](replicatorProbe).regionProxy should ===(proxy.ref)
+    }
+
+    "notify rebalance workers of proxy RegionStopped before the ddata update completes" in
+    withFixture(regionCount = 1) { (f, regions) =>
+      val Fixture(coordinator, replicatorProbe, strategy, rebalanceWorkerProbe) = f
+      val region = regions.head
+      val proxy = registerProxy(coordinator, replicatorProbe)
+
+      strategy.targetRegion = Some(region.ref)
+      val shardProbe = TestProbe()
+      coordinator.tell(GetShardHome("s1"), shardProbe.ref)
+      val pendingUpdate = interceptNextUpdate(replicatorProbe)
+
+      coordinator ! RegionStopped(proxy.ref)
+      rebalanceWorkerProbe.expectMsg(ShardCoordinator.RebalanceWorker.ShardRegionTerminated(proxy.ref))
+      replicatorProbe.expectNoMessage(100.millis)
+
+      completeInterceptedUpdate(replicatorProbe, pendingUpdate)
+      shardProbe.expectMsgType[ShardHome](5.seconds)
+      replicatorProbe.expectNoMessage(100.millis)
+    }
+
     "give Terminated priority over stashed RebalanceDone during waitingForUpdate" in
     withFixture(regionCount = 2) { (f, regions) =>
-      val Fixture(coordinator, replicatorProbe, strategy) = f
+      val Fixture(coordinator, replicatorProbe, strategy, _) = f
       val regionA = regions(0)
       val regionB = regions(1)
 
@@ -241,7 +364,7 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
 
     "handle multiple Terminated messages during a single waitingForUpdate" in
     withFixture(regionCount = 3) { (f, regions) =>
-      val Fixture(coordinator, replicatorProbe, strategy) = f
+      val Fixture(coordinator, replicatorProbe, strategy, _) = f
       val regionA = regions(0)
       val regionB = regions(1)
       val regionC = regions(2)
@@ -276,7 +399,7 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
 
     "handle Terminated for region with zero shards via stashAtHead" in
     withFixture(regionCount = 2) { (f, regions) =>
-      val Fixture(coordinator, replicatorProbe, strategy) = f
+      val Fixture(coordinator, replicatorProbe, strategy, _) = f
       val regionA = regions(0)
       val regionB = regions(1)
 
@@ -305,9 +428,71 @@ class DDataCoordinatorTerminatedSpec extends AkkaSpec(DDataCoordinatorTerminated
       verifyProbe.expectMsgType[ShardHome](5.seconds).ref should ===(regionA.ref)
     }
 
+    "register a restarted region again after its RegionStopped during waitingForUpdate" in
+    withFixture(regionCount = 2) { (f, regions) =>
+      val Fixture(coordinator, replicatorProbe, strategy, rebalanceWorkerProbe) = f
+      val regionA = regions(0)
+      val regionB = regions(1)
+
+      strategy.targetRegion = Some(regionB.ref)
+      val s1Probe = TestProbe()
+      coordinator.tell(GetShardHome("s1"), s1Probe.ref)
+      val pendingUpdate = interceptNextUpdate(replicatorProbe)
+
+      // A region whose Register retry was stashed before it was restarted. On restart it sends RegionStopped from
+      // postStop and registers again from preStart, keeping the same ActorRef.
+      coordinator.tell(Register(regionA.ref), regionA.ref)
+      coordinator.tell(RegionStopped(regionA.ref), regionA.ref)
+      rebalanceWorkerProbe.expectMsg(ShardCoordinator.RebalanceWorker.ShardRegionTerminated(regionA.ref))
+      coordinator.tell(Register(regionA.ref), regionA.ref)
+
+      completeInterceptedUpdate(replicatorProbe, pendingUpdate)
+      s1Probe.expectMsgType[ShardHome](5.seconds)
+
+      // The stale Register is acked (already registered), then RegionStopped removes the region
+      expectRegisterAck(regionA)
+      completeNextUpdateExpecting[ShardRegionTerminated](replicatorProbe).region should ===(regionA.ref)
+      // and the restarted region's Register adds it again
+      completeNextUpdateExpecting[ShardRegionRegistered](replicatorProbe).region should ===(regionA.ref)
+      expectRegisterAck(regionA)
+
+      strategy.targetRegion = Some(regionA.ref)
+      allocateShard(coordinator, "s2", replicatorProbe).ref should ===(regionA.ref)
+    }
+
+    "hold an address-terminated region for the removal margin, reporting it to workers while the update is pending" in
+    withFixture(regionCount = 2) { (f, regions) =>
+      val Fixture(coordinator, replicatorProbe, strategy, rebalanceWorkerProbe) = f
+      val regionA = regions(0)
+      val regionB = regions(1)
+
+      // Start s1 allocation on regionB -- enter waitingForUpdate
+      strategy.targetRegion = Some(regionB.ref)
+      val s1Probe = TestProbe()
+      coordinator.tell(GetShardHome("s1"), s1Probe.ref)
+      val pendingUpdate = interceptNextUpdate(replicatorProbe)
+
+      // Address-level termination of regionA (margin is 2s), delivered as a DeathWatch system message
+      coordinator
+        .asInstanceOf[InternalActorRef]
+        .sendSystemMessage(DeathWatchNotification(regionA.ref, existenceConfirmed = true, addressTerminated = true))
+
+      // Not reported to rebalance workers before the removal margin has elapsed
+      rebalanceWorkerProbe.expectNoMessage(1500.millis)
+      // Reported at the margin, while the ddata update is still pending
+      rebalanceWorkerProbe.expectMsg(3.seconds, ShardCoordinator.RebalanceWorker.ShardRegionTerminated(regionA.ref))
+      replicatorProbe.expectNoMessage(100.millis)
+
+      // Once the update completes, the termination is written exactly once
+      completeInterceptedUpdate(replicatorProbe, pendingUpdate)
+      s1Probe.expectMsgType[ShardHome](5.seconds)
+      completeNextUpdateExpecting[ShardRegionTerminated](replicatorProbe).region should ===(regionA.ref)
+      replicatorProbe.expectNoMessage(500.millis)
+    }
+
     "process messages normally when no Terminated arrives during waitingForUpdate" in
     withFixture(regionCount = 1) { (f, regions) =>
-      val Fixture(coordinator, replicatorProbe, strategy) = f
+      val Fixture(coordinator, replicatorProbe, strategy, _) = f
       val regionA = regions(0)
 
       strategy.targetRegion = Some(regionA.ref)

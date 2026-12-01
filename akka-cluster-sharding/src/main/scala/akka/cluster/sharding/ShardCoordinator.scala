@@ -604,7 +604,7 @@ object ShardCoordinator {
    */
   private final case class ResendShardHost(shard: ShardId, region: ActorRef)
 
-  private final case class DelayedShardRegionTerminated(region: ActorRef)
+  private[sharding] final case class DelayedShardRegionTerminated(region: ActorRef)
 
   private case object StaleRegionCheckTick
 
@@ -656,6 +656,7 @@ object ShardCoordinator {
       region ! BeginHandOff(shard)
     }
     var remaining = regions
+    var fromHasTerminated: Boolean = false
 
     if (isRebalance)
       log.debug("{}: Rebalance [{}] from [{}] regions", typeName, shard, regions.size)
@@ -674,6 +675,18 @@ object ShardCoordinator {
         log.debug("{}: BeginHandOffAck for shard [{}] received from [{}].", typeName, shard, sender())
         acked(sender())
       case RebalanceWorker.ShardRegionTerminated(shardRegion) =>
+        // Always record that the donor region terminated
+        if (shardRegion == shardRegionFrom) {
+          fromHasTerminated = true
+          if (!remaining.contains(shardRegion)) {
+            log.debug(
+              "{}: ShardRegion [{}] terminated after BeginHandOffAck but before HandOff for shard [{}]",
+              typeName,
+              shardRegion,
+              shard)
+          }
+        }
+
         if (remaining.contains(shardRegion)) {
           log.debug(
             "{}: ShardRegion [{}] terminated while waiting for BeginHandOffAck for shard [{}].",
@@ -682,6 +695,7 @@ object ShardCoordinator {
             shard)
           acked(shardRegion)
         }
+
       case ReceiveTimeout =>
         if (isRebalance)
           log.debug("{}: Rebalance of [{}] from [{}] timed out", typeName, shard, shardRegionFrom)
@@ -695,8 +709,10 @@ object ShardCoordinator {
       remaining -= shardRegion
       if (remaining.isEmpty) {
         log.debug("{}: All shard regions acked, handing off shard [{}].", typeName, shard)
-        shardRegionFrom ! HandOff(shard)
-        context.become(stoppingShard, discardOld = true)
+        if (!fromHasTerminated) {
+          shardRegionFrom ! HandOff(shard)
+          context.become(stoppingShard, discardOld = true)
+        } else done(ok = true)
       } else {
         log.debug("{}: Remaining shard regions for shard [{}]: {}", typeName, shard, remaining.size)
       }
@@ -1309,9 +1325,8 @@ abstract class ShardCoordinator(
   def receiveTerminated: Receive = {
     case t @ Terminated(ref) =>
       if (state.regions.contains(ref)) {
-        if (removalMargin != Duration.Zero && t.addressTerminated && aliveRegions(ref)) {
-          context.system.scheduler.scheduleOnce(removalMargin, self, DelayedShardRegionTerminated(ref))
-          regionTerminationInProgress += ref
+        if (isDelayedByRemovalMargin(t)) {
+          scheduleDelayedShardRegionTerminated(ref, removalMargin)
         } else
           regionTerminated(ref)
       } else if (state.regionProxies.contains(ref)) {
@@ -1325,6 +1340,15 @@ abstract class ShardCoordinator(
     case DelayedShardRegionTerminated(ref) =>
       regionTerminated(ref)
   }
+
+  private[akka] final def scheduleDelayedShardRegionTerminated(ref: ActorRef, margin: FiniteDuration): Unit = {
+    context.system.scheduler.scheduleOnce(margin, self, DelayedShardRegionTerminated(ref))
+    regionTerminationInProgress += ref
+  }
+
+  /** A region terminated at the address level is held for the down-removal-margin before it is treated as terminated. */
+  private[akka] final def isDelayedByRemovalMargin(t: Terminated): Boolean =
+    removalMargin != Duration.Zero && t.addressTerminated && aliveRegions(t.actor)
 
   def update[E <: DomainEvent](evt: E)(f: E => Unit): Unit
 
@@ -1378,12 +1402,15 @@ abstract class ShardCoordinator(
     }
   }
 
-  def regionTerminated(ref: ActorRef): Unit = {
+  private[akka] final def reportTerminationToRebalanceWorkers(ref: ActorRef): Unit =
     rebalanceWorkers.foreach(_ ! RebalanceWorker.ShardRegionTerminated(ref))
+
+  def regionTerminated(ref: ActorRef): Unit = {
+    reportTerminationToRebalanceWorkers(ref)
     if (state.regions.contains(ref)) {
       if (log.isDebugEnabled) {
         log.debug(
-          "{}: ShardRegion terminated{}: [{}] {}",
+          "{}: ShardRegion terminated{}: [{}]",
           typeName,
           if (gracefulShutdownInProgress.contains(ref)) " (gracefully)" else "",
           ref)
@@ -1410,7 +1437,7 @@ abstract class ShardCoordinator(
   }
 
   def regionProxyTerminated(ref: ActorRef): Unit = {
-    rebalanceWorkers.foreach(_ ! RebalanceWorker.ShardRegionTerminated(ref))
+    reportTerminationToRebalanceWorkers(ref)
     if (state.regionProxies.contains(ref)) {
       log.debug("{}: ShardRegion proxy terminated: [{}]", typeName, ref)
       update(ShardRegionProxyTerminated(ref)) { evt =>
@@ -1709,6 +1736,7 @@ private[akka] class DDataShardCoordinator(
     with Stash
     with Timers {
   import DDataShardCoordinator._
+  import ShardCoordinator.DelayedShardRegionTerminated
   import ShardCoordinator.Internal._
   import ShardCoordinator.PendingGetShardHomes
 
@@ -1997,8 +2025,29 @@ private[akka] class DDataShardCoordinator(
       log.debug("{}: Late arrival of remembered shards while waiting for update, stashing", typeName)
       stash()
 
-    case Terminated(ref) if state.regions.contains(ref) =>
-      stashAtHead()
+    case t @ Terminated(ref) if state.regions.contains(ref) =>
+      if (isDelayedByRemovalMargin(t)) {
+        scheduleDelayedShardRegionTerminated(ref, removalMargin)
+      } else {
+        reportTerminationToRebalanceWorkers(ref)
+        stashAtHead()
+      }
+
+    // The following are reported to the rebalance workers right away, but stashed at the tail, so that they don't pass
+    // a Register or RegisterProxy that was stashed earlier. A RegionStopped can come from a restarted region, which
+    // registers again with the same ActorRef. A RebalanceDone caused by the report arrives after it is stashed.
+    case Terminated(ref) if state.regionProxies.contains(ref) =>
+      // proxies are never subject to removal margin
+      reportTerminationToRebalanceWorkers(ref)
+      stash()
+
+    case RegionStopped(ref) if state.regions.contains(ref) || state.regionProxies.contains(ref) =>
+      reportTerminationToRebalanceWorkers(ref)
+      stash()
+
+    case DelayedShardRegionTerminated(ref) if state.regions.contains(ref) =>
+      reportTerminationToRebalanceWorkers(ref)
+      stash()
 
     case _ => stash()
   }
