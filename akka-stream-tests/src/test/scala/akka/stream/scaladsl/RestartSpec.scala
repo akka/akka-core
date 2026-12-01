@@ -267,6 +267,23 @@ class RestartSpec
       pub.sendComplete()
     }
 
+    "call the failure logging once for a failure emitted by the wrapped flow" taggedAs TimingTest in {
+      val failures = TestProbe()
+      val settings = shortRestartSettings.withLogSettings(logSettings.withFailureLogging(failure => {
+        failures.ref ! failure
+      }))
+      val flow = RestartFlow.withBackoff(settings) { () =>
+        Flow[Int].map(_ => throw TE("flow failed"))
+      }
+      val (pub, sub) = TestSource[Int]().via(flow).toMat(TestSink())(Keep.both).run()
+
+      sub.request(2)
+      pub.sendNext(1)
+      failures.expectMsgType[RestartSettings.RestartFailure].defaultLogLevel should ===(Logging.InfoLevel)
+      failures.expectNoMessage(500.millis)
+      pub.sendComplete()
+    }
+
     "call the failure logging for a RestartFlow whose wrapped flow cancels with a failure" taggedAs TimingTest in {
       val failures = TestProbe()
       val settings = shortRestartSettings.withLogSettings(logSettings.withFailureLogging(failure => {
