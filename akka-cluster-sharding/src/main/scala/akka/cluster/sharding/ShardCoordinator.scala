@@ -675,11 +675,19 @@ object ShardCoordinator {
         log.debug("{}: BeginHandOffAck for shard [{}] received from [{}].", typeName, shard, sender())
         acked(sender())
       case RebalanceWorker.ShardRegionTerminated(shardRegion) =>
-        if (remaining.contains(shardRegion)) {
-          if (shardRegion == shardRegionFrom) {
-            fromHasTerminated = true
+        // Always record that the donor region terminated
+        if (shardRegion == shardRegionFrom) {
+          fromHasTerminated = true
+          if (!remaining.contains(shardRegion)) {
+            log.debug(
+              "{}: ShardRegion [{}] terminated after BeginHandOffAck but before HandOff for shard [{}]",
+              typeName,
+              shardRegion,
+              shard)
           }
+        }
 
+        if (remaining.contains(shardRegion)) {
           log.debug(
             "{}: ShardRegion [{}] terminated while waiting for BeginHandOffAck for shard [{}].",
             typeName,
@@ -687,6 +695,7 @@ object ShardCoordinator {
             shard)
           acked(shardRegion)
         }
+
       case ReceiveTimeout =>
         if (isRebalance)
           log.debug("{}: Rebalance of [{}] from [{}] timed out", typeName, shard, shardRegionFrom)
