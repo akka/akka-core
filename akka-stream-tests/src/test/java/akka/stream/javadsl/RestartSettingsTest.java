@@ -57,5 +57,6 @@ public class RestartSettingsTest extends StreamTest {
     final RestartSettings.RestartFailure failure = failures.poll(5, TimeUnit.SECONDS);
     assertEquals("expected", failure.cause().getMessage());
     assertEquals(1, failure.consecutiveFailures());
+    assertEquals(Logging.WarningLevel(), failure.defaultLogLevel());
   }
 }

@@ -6,6 +6,7 @@ package akka.stream.scaladsl
 
 import scala.concurrent.duration._
 import scala.util.control.NoStackTrace
+import scala.util.control.NonFatal
 
 import akka.NotUsed
 import akka.event.Logging
@@ -13,6 +14,7 @@ import akka.pattern.RetrySupport
 import akka.stream._
 import akka.stream.Attributes.Attribute
 import akka.stream.Attributes.LogLevels
+import akka.stream.SubscriptionWithCancelException.NonFailureCancellation
 import akka.stream.impl.fusing.GraphStages.SimpleLinearGraphStage
 import akka.stream.scaladsl.RestartWithBackoffFlow.Delay
 import akka.stream.stage._
@@ -220,14 +222,24 @@ private abstract class RestartWithBackoffLogic[S <: Shape](
     logSettings.failureLogging match {
       case OptionVal.Some(callback) =>
         val defaultLevel = if (loggingEnabled) logLevel(Logging.ErrorLevel) else Logging.OffLevel
-        callback.accept(
+        val defaultVerbose = defaultLevel match {
+          case Logging.ErrorLevel   => logFullStackTrace
+          case Logging.WarningLevel => logFullStackTrace && !ex.isInstanceOf[NoStackTrace]
+          case _                    => false
+        }
+        try callback.accept(
           new RestartSettings.RestartFailureImpl(
             ex,
             restartCount + 1,
             defaultLevel,
-            logFullStackTrace,
+            defaultVerbose,
             log,
             () => logFailureDefault(ex)))
+        catch {
+          case NonFatal(e) =>
+            e.addSuppressed(ex)
+            throw e
+        }
       case _ => logFailureDefault(ex)
     }
   }
@@ -288,6 +300,8 @@ private abstract class RestartWithBackoffLogic[S <: Shape](
         if (finishing || maxRestartsReached() || onlyOnFailures || !settings.restartOn(cause)) {
           cancel(in, cause)
         } else {
+          // only with a callback, the default logging does not log cancellations
+          if (!cause.isInstanceOf[NonFailureCancellation] && logSettings.failureLogging.isDefined) logFailure(cause)
           scheduleRestartTimer()
         }
       }

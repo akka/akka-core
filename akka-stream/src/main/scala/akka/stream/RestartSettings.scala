@@ -4,6 +4,7 @@
 
 package akka.stream
 
+import java.util.Objects
 import java.util.function.{ Consumer => JConsumer }
 
 import scala.jdk.DurationConverters._
@@ -166,14 +167,19 @@ object RestartSettings {
      * failures to a different logger or at a different level.
      *
      * The callback is called for each failure that restarts the stream, also when logging is disabled for the
-     * stream, and then is the only logging of the failure. [[RestartFailure.defaultLogLevel]] tells what the
-     * default logging would have done, and [[RestartFailure.logDefault]] does it. The callback should be
-     * lightweight, if it throws the stream fails.
+     * stream, and then is the only logging of the failure. This includes a wrapped sink or flow that cancels
+     * its upstream with a failure, which the default logging does not log. [[RestartFailure.defaultLogLevel]] tells
+     * what the default logging would have done, and [[RestartFailure.logDefault]] does it.
      *
-     * Restarts because of stream completion are not passed to the callback.
+     * The callback runs inside the stream operator, on the thread of the stream's dispatcher. It must be lightweight
+     * and must not block. If one settings instance is used by several running streams, the callback can be called
+     * concurrently. If it throws, the stream fails with that exception, and the failure that caused the restart is
+     * added to it as suppressed.
+     *
+     * Restarts because of stream completion are not passed to the callback. The callback must not be `null`.
      */
     def withFailureLogging(logFailure: JConsumer[RestartFailure]): LogSettings =
-      copy(failureLogging = OptionVal.Some(logFailure))
+      copy(failureLogging = OptionVal.Some(Objects.requireNonNull(logFailure, "logFailure")))
 
     private def copy(
         logLevel: LogLevel = logLevel,
@@ -201,16 +207,19 @@ object RestartSettings {
     /** The failure that restarts the stream */
     def cause: Throwable
 
-    /** The number of consecutive failures, including this one, as shown in the default log message */
+    /**
+     * The number of consecutive restarts including this one, as shown in the default log message.
+     * Restarts because of completion are counted too.
+     */
     def consecutiveFailures: Int
 
     /**
      * The level the default logging would log this failure at, as decided by the [[LogSettings]] and the stream
-     * attributes. `Logging.OffLevel` if it would not be logged.
+     * attributes. `Attributes.LogLevels.Off` (Java: `Attributes.logLevelOff()`) if it would not be logged.
      */
     def defaultLogLevel: LogLevel
 
-    /** If the default logging would include the stack trace of the failure */
+    /** If the default logging would include the stack trace of the failure, always false if it would not log it */
     def defaultVerbose: Boolean
 
     /** The logging adapter of the restarting stage */
@@ -218,7 +227,8 @@ object RestartSettings {
 
     /**
      * Log the failure in the same way as the default logging, for failures the callback does not handle itself.
-     * Must only be called from within the callback, on the thread that invokes it.
+     * Must only be called from within the callback, on the thread that invokes it. The other members are
+     * snapshots that stay valid after the callback returns, this method does not.
      */
     def logDefault(): Unit
   }

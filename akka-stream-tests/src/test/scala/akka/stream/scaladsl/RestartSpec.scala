@@ -4,8 +4,6 @@
 
 package akka.stream.scaladsl
 
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 import scala.concurrent.Await
@@ -98,9 +96,9 @@ class RestartSpec
     }
 
     "let the failure logging replace the default logging of failures" taggedAs TimingTest in {
-      val failures = new LinkedBlockingQueue[RestartSettings.RestartFailure]()
+      val failures = TestProbe()
       val settings = shortRestartSettings.withLogSettings(logSettings.withFailureLogging(failure => {
-        failures.add(failure)
+        failures.ref ! failure
       }))
       val probe = RestartSource
         .withBackoff(settings) { () =>
@@ -123,14 +121,14 @@ class RestartSpec
         }
       }
 
-      val first = failures.poll(3, TimeUnit.SECONDS)
+      val first = failures.expectMsgType[RestartSettings.RestartFailure]
       first.cause should ===(TE("failed"))
       first.consecutiveFailures should ===(1)
       first.defaultLogLevel should ===(Logging.InfoLevel)
-      val second = failures.poll(3, TimeUnit.SECONDS)
+      val second = failures.expectMsgType[RestartSettings.RestartFailure]
       second.consecutiveFailures should ===(2)
       second.defaultLogLevel should ===(Logging.InfoLevel)
-      val third = failures.poll(3, TimeUnit.SECONDS)
+      val third = failures.expectMsgType[RestartSettings.RestartFailure]
       third.consecutiveFailures should ===(3)
       third.defaultLogLevel should ===(Logging.WarningLevel) // critical after 2
     }
@@ -155,10 +153,10 @@ class RestartSpec
     }
 
     "call the failure logging also when logging is disabled" taggedAs TimingTest in {
-      val failures = new LinkedBlockingQueue[RestartSettings.RestartFailure]()
+      val failures = TestProbe()
       val settings = shortRestartSettings.withLogSettings(logSettings.withFailureLogging(failure => {
         failure.logDefault()
-        failures.add(failure)
+        failures.ref ! failure
       }))
       val probe = RestartSource
         .withBackoff(settings) { () =>
@@ -175,7 +173,7 @@ class RestartSpec
         probe.requestNext("b")
         probe.requestNext("a")
       }
-      failures.poll(3, TimeUnit.SECONDS).defaultLogLevel should ===(Logging.OffLevel)
+      failures.expectMsgType[RestartSettings.RestartFailure].defaultLogLevel should ===(Logging.OffLevel)
     }
 
     "fail the stream when the failure logging throws" taggedAs TimingTest in {
@@ -194,6 +192,77 @@ class RestartSpec
       probe.requestNext("b")
       probe.request(1)
       probe.expectError(TE("logging failed"))
+    }
+
+    "add the restart cause as suppressed when the failure logging throws" taggedAs TimingTest in {
+      val settings =
+        shortRestartSettings.withLogSettings(logSettings.withFailureLogging(_ => throw TE("logging failed")))
+      val probe = RestartSource
+        .withBackoff(settings) { () =>
+          Source.failed[String](TE("original"))
+        }
+        .runWith(TestSink())
+
+      probe.request(1)
+      val error = probe.expectError()
+      error.getSuppressed.toList should ===(List(TE("original")))
+    }
+
+    "report defaultVerbose according to the default logging" taggedAs TimingTest in {
+      val failures = TestProbe()
+      val settings = shortRestartSettings.withLogSettings(
+        logSettings
+          .withVerboseLogsAfter(2)
+          .withCriticalLogLevel(Logging.WarningLevel, 1)
+          .withFailureLogging(failure => failures.ref ! failure))
+      val probe = RestartSource
+        .withBackoff(settings) { () =>
+          Source.failed[String](new RuntimeException("failed"))
+        }
+        .runWith(TestSink())
+      probe.request(1)
+
+      val verbose = (1 to 3).map(_ => failures.expectMsgType[RestartSettings.RestartFailure])
+      verbose.map(_.defaultLogLevel) should ===(Seq(Logging.InfoLevel, Logging.WarningLevel, Logging.WarningLevel))
+      // no stack trace at info level, nor before verboseLogsAfter
+      verbose.map(_.defaultVerbose) should ===(Seq(false, false, true))
+      probe.cancel()
+    }
+
+    "call the failure logging for a failing RestartSink" taggedAs TimingTest in {
+      val failures = TestProbe()
+      val settings = shortRestartSettings.withLogSettings(logSettings.withFailureLogging(failure => {
+        failures.ref ! failure
+      }))
+      val created = new AtomicInteger()
+      val sink = RestartSink.withBackoff(settings) { () =>
+        created.incrementAndGet()
+        Sink.foreach[Int](_ => throw TE("sink failed"))
+      }
+      val (pub, _) = TestSource[Int]().toMat(sink)(Keep.both).run()
+
+      pub.sendNext(1)
+      failures.expectMsgType[RestartSettings.RestartFailure].cause should ===(TE("sink failed"))
+      awaitAssert(created.get should be >= 2)
+      pub.sendNext(2)
+      failures.expectMsgType[RestartSettings.RestartFailure].consecutiveFailures should ===(2)
+      pub.sendComplete()
+    }
+
+    "call the failure logging for a RestartFlow whose wrapped flow cancels with a failure" taggedAs TimingTest in {
+      val failures = TestProbe()
+      val settings = shortRestartSettings.withLogSettings(logSettings.withFailureLogging(failure => {
+        failures.ref ! failure
+      }))
+      val flow = RestartFlow.withBackoff(settings) { () =>
+        Flow.fromSinkAndSource(Sink.foreach[Int](_ => throw TE("sink failed")), Source.maybe[Int])
+      }
+      val (pub, sub) = TestSource[Int]().via(flow).toMat(TestSink())(Keep.both).run()
+
+      sub.request(1)
+      pub.sendNext(1)
+      failures.expectMsgType[RestartSettings.RestartFailure].cause should ===(TE("sink failed"))
+      pub.sendComplete()
     }
 
     "restart on failure" taggedAs TimingTest in {
