@@ -165,7 +165,11 @@ object EventSourcedBehavior {
 
   /**
    * The metadata of the given type that was persisted with an event, if any.
-   * Can only be called from inside the event handler or `RecoveryCompleted` of an `EventSourcedBehavior`.
+   * Can only be called from inside the event handler, the replicated event interceptor or `RecoveryCompleted`
+   * of an `EventSourcedBehavior`.
+   *
+   * In the replicated event interceptor it is the metadata that was replicated with the event. It is available
+   * until `intercept` returns, not from a callback of the returned `Future`.
    */
   def currentMetadata[M: ClassTag](context: ActorContext[_]): Option[M] = {
     @tailrec
@@ -352,6 +356,9 @@ object EventSourcedBehavior {
 trait ReplicationInterceptor[State, Event] {
 
   /**
+   * `EventSourcedBehavior.currentMetadata` returns the metadata of the event until this method returns, not from
+   * a callback of the returned `Future`.
+   *
    * @param state Current state
    * @param event The replicated event
    * @param originReplica The replica where the event came from

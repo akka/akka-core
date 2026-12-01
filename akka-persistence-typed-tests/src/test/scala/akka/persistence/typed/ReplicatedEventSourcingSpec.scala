@@ -15,6 +15,7 @@ import akka.Done
 import akka.actor.testkit.typed.TestException
 import akka.actor.testkit.typed.scaladsl.LogCapturing
 import akka.actor.testkit.typed.scaladsl.ScalaTestWithActorTestKit
+import akka.actor.testkit.typed.scaladsl.TestProbe
 import akka.actor.typed.ActorRef
 import akka.actor.typed.Behavior
 import akka.persistence.CompositeMetadata
@@ -755,6 +756,66 @@ class ReplicatedEventSourcingSpec
       }
       val intercepted = interceptProbe.receiveMessages(2)
       intercepted.map(_.event).toSet shouldEqual Set("from r1", "from r2")
+    }
+
+    Seq("" -> false, " with a delayed future" -> true).foreach {
+      case (variant, delayed) =>
+        s"make event metadata available in the replicated event interceptor$variant" in {
+          val entityId = nextEntityId
+          val probe = createTestProbe[Done]()
+          case class Intercepted(event: String, meta: Option[Meta])
+          def addInterceptor(interceptProbe: ActorRef[Intercepted]): (
+              EventSourcedBehavior[Command, String, State],
+              ActorContext[Command]) => EventSourcedBehavior[Command, String, State] = { (behv, context) =>
+            behv.withReplicatedEventInterceptor { (_, event, _, _) =>
+              interceptProbe ! Intercepted(event, EventSourcedBehavior.currentMetadata[Meta](context))
+              if (delayed) akka.pattern.after(50.millis)(Future.successful(Done))
+              else Future.successful(Done)
+            }
+          }
+          val eventProbe1 = createTestProbe[EventAndContext]()
+          val eventProbe2 = createTestProbe[EventAndContext]()
+          val interceptProbe1 = createTestProbe[Intercepted]()
+          val interceptProbe2 = createTestProbe[Intercepted]()
+          val r1 = spawn(
+            testBehaviorWithContext(
+              entityId,
+              "R1",
+              Some(eventProbe1.ref),
+              modifyBehavior = addInterceptor(interceptProbe1.ref)))
+          val r2 = spawn(
+            testBehaviorWithContext(
+              entityId,
+              "R2",
+              Some(eventProbe2.ref),
+              modifyBehavior = addInterceptor(interceptProbe2.ref)))
+
+          // the other replica intercepts each event, and sees only the metadata of that event
+          def storeAndIntercept(
+              origin: ActorRef[Command],
+              originReplica: ReplicaId,
+              originEvents: TestProbe[EventAndContext],
+              interceptProbe: TestProbe[Intercepted],
+              otherEvents: TestProbe[EventAndContext]): Unit = {
+            Seq(Some(Meta("meta-1")), Some(Meta("meta-2")), None).zipWithIndex.foreach {
+              case (meta, n) =>
+                val event = s"event-$n from ${originReplica.id}"
+                meta match {
+                  case Some(m) => origin ! StoreMeWithMeta(event, probe.ref, m)
+                  case None    => origin ! StoreMe(event, probe.ref)
+                }
+                probe.expectMessage(Done)
+                originEvents.expectMessage(
+                  EventAndContext(event, originReplica, recoveryRunning = false, concurrent = false, meta))
+                interceptProbe.expectMessage(Intercepted(event, meta))
+                otherEvents.expectMessage(
+                  EventAndContext(event, originReplica, recoveryRunning = false, concurrent = false, meta))
+            }
+          }
+
+          storeAndIntercept(r1, ReplicaId("R1"), eventProbe1, interceptProbe2, eventProbe2)
+          storeAndIntercept(r2, ReplicaId("R2"), eventProbe2, interceptProbe1, eventProbe1)
+        }
     }
 
     "fail entity if replicated event interceptor fails" in {
