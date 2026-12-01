@@ -197,6 +197,8 @@ class RecoveryRestartSpec
 
   import RecoveryRestartSpec._
 
+  private val manualTime = ManualTime()
+
   private val permitter = Persistence(system.toClassic).recoveryPermitter
 
   private var pidCounter = 0
@@ -207,6 +209,11 @@ class RecoveryRestartSpec
 
   private def restartOnDeathPact(behavior: Behavior[Ping]): Behavior[Ping] =
     Behaviors.supervise(behavior).onFailure[DeathPactException](SupervisorStrategy.restart)
+
+  private def restartWithBackoffOnDeathPact(behavior: Behavior[Ping]): Behavior[Ping] =
+    Behaviors
+      .supervise(behavior)
+      .onFailure[DeathPactException](SupervisorStrategy.restartWithBackoff(1.second, 1.second, 0.0))
 
   private def takePermit(probe: TestProbe[Any]): Unit = {
     permitter.tell(RequestRecoveryPermit, probe.ref.toClassic)
@@ -273,6 +280,27 @@ class RecoveryRestartSpec
         blocked.success(Done)
         ping(entity)
         expectFreePermits(2)
+        testKit.stop(entity)
+        expectFreePermits(2)
+      }
+
+      s"not hold a permit during a restart with backoff, while ${phase.name}" in {
+        val pid = nextPid()
+        val blocked = PluginCalls.block(phase.call, pid)
+        val childProbe = createTestProbe[ActorRef[Done]]()
+        val entity = spawn(restartWithBackoffOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
+        val child = childProbe.receiveMessage()
+        awaitCalls(phase.call, pid, 1)
+
+        child ! Done
+        // the entity waits for the backoff
+        expectFreePermits(2)
+
+        manualTime.timePasses(1.second)
+        childProbe.receiveMessage()
+        awaitCalls(phase.call, pid, 2)
+        blocked.success(Done)
+        ping(entity)
         testKit.stop(entity)
         expectFreePermits(2)
       }
