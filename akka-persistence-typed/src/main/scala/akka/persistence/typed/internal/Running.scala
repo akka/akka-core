@@ -281,7 +281,7 @@ private[akka] object Running {
     }
 
     def onMessage(msg: InternalProtocol): Behavior[InternalProtocol] = msg match {
-      case IncomingCommand(c: C @unchecked)          => onCommand(state, c)
+      case cmd: IncomingCommand[C @unchecked]        => onCommand(state, cmd.c)
       case re: ReplicatedEventEnvelope[E @unchecked] => onReplicatedEvent(state, re, setup.replication.get)
       case pe: PublishedEventImpl                    => onPublishedEvent(state, pe)
       case JournalResponse(r)                        => onDeleteEventsJournalResponse(r, state.state)
@@ -289,7 +289,11 @@ private[akka] object Running {
       case get: GetState[S @unchecked]               => onGetState(get)
       case get: GetSeenSequenceNr                    => onGetSeenSequenceNr(get)
       case get: GetVersion                           => onGetVersion(get)
-      case _                                         => Behaviors.unhandled
+      case RecoveryTickEvent(_)                      => Behaviors.unhandled
+      case RecoveryPermitGranted                     => Behaviors.unhandled
+      case ContinueUnstash                           => Behaviors.unhandled
+      case _: AsyncEffectCompleted[_, _, _]          => Behaviors.unhandled
+      case _: AsyncReplicationInterceptCompleted     => Behaviors.unhandled
     }
 
     override def onSignal: PartialFunction[Signal, Behavior[InternalProtocol]] = {
@@ -1106,7 +1110,10 @@ private[akka] object Running {
         case get: GetState[S @unchecked]               => stashInternal(get)
         case getSeqNr: GetSeenSequenceNr               => onGetSeenSequenceNr(getSeqNr)
         case getVersion: GetVersion                    => onGetVersion(getVersion)
-        case _                                         => Behaviors.unhandled
+        case RecoveryTickEvent(_)                      => Behaviors.unhandled
+        case RecoveryPermitGranted                     => Behaviors.unhandled
+        case ContinueUnstash                           => Behaviors.unhandled
+        case _: AsyncReplicationInterceptCompleted     => Behaviors.unhandled
       }
     }
 
@@ -1192,7 +1199,10 @@ private[akka] object Running {
         case get: GetState[S @unchecked]                       => stashInternal(get)
         case getSeqNr: GetSeenSequenceNr                       => onGetSeenSequenceNr(getSeqNr)
         case getVersion: GetVersion                            => onGetVersion(getVersion)
-        case _                                                 => Behaviors.unhandled
+        case RecoveryTickEvent(_)                              => Behaviors.unhandled
+        case RecoveryPermitGranted                             => Behaviors.unhandled
+        case ContinueUnstash                                   => Behaviors.unhandled
+        case _: AsyncEffectCompleted[_, _, _]                  => Behaviors.unhandled
       }
     }
   }
