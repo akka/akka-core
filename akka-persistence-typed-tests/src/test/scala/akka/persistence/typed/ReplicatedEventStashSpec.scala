@@ -387,6 +387,30 @@ class ReplicatedEventStashSpec
           persisted(id) shouldBe Seq("snap")
         }
     }
+
+    // As in the long stash test. The entity receives PoisonPill and then the event while it waits for the message
+    // that continues the unstash. It handles the messages that were stashed before PoisonPill, and then stops.
+    Seq(streamB1, publishedB1, publishedB1WithReply).foreach {
+      case (kind, event, _) =>
+        s"not handle a replicated event that is received after PoisonPill while a long stash is unstashed, for $kind" in {
+          val id = nextEntityId()
+          val probe = createTestProbe[Any]()
+          val getProbe = createTestProbe[Set[String]]()
+          val actor = spawnEntity(id)
+
+          val when = Promise[Done]()
+          actor ! AddWhen("first", when.future, probe.ref)
+          actor ! SendToSelf(PoisonPill)
+          actor ! SendToSelf(event(id, probe.ref))
+          (1 to Running.MaxRecursiveUnstash + 50).foreach(_ => actor ! Get(getProbe.ref))
+          actor ! Add("x1", probe.ref)
+          when.success(Done)
+
+          probe.receiveMessages(2) shouldBe Seq(Done, Done)
+          probe.expectTerminated(actor)
+          persisted(id) shouldBe Seq("first", "x1")
+        }
+    }
   }
 
 }
