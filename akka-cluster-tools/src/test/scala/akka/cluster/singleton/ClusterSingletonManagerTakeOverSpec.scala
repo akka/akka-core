@@ -40,7 +40,7 @@ object ClusterSingletonManagerTakeOverSpec {
 /**
  * Verifies from which nodes the hand-over is accepted when becoming oldest.
  *
- * The nodes are, in age order, first, second, third and fourth. Only third runs a real singleton manager. The test plays
+ * The nodes are, in age order, first, second, third, fourth and fifth. Only third runs a real singleton manager. The test plays
  * the managers of the other nodes, and tells third's manager in which order the older nodes are exiting. No node is
  * actually leaving, so the outcome doesn't depend on the order in which membership changes are gossiped.
  */
@@ -61,9 +61,10 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
   private val secondSys = ActorSystem(system.name, system.settings.config)
   private val thirdSys = ActorSystem(system.name, system.settings.config)
   private val fourthSys = ActorSystem(system.name, system.settings.config)
+  private val fifthSys = ActorSystem(system.name, system.settings.config)
   // not joining the cluster
   private val nonMemberSys = ActorSystem(system.name, system.settings.config)
-  private val systemsByAge = List(firstSys, secondSys, thirdSys, fourthSys)
+  private val systemsByAge = List(firstSys, secondSys, thirdSys, fourthSys, fifthSys)
 
   override def afterTermination(): Unit =
     (nonMemberSys :: systemsByAge.reverse).foreach(shutdown(_))
@@ -94,6 +95,8 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
     def expectHandOverToMe(): Unit = probe.expectMsg(HandOverToMe)
     def expectNoHandOverToMe(max: FiniteDuration = 500.millis): Unit = probe.expectNoMessage(max)
     def expectTakeOverFromMe(): Unit = probe.expectMsg(TakeOverFromMe)
+    def expectNoTakeOverFromMe(): Unit = probe.expectNoMessage(100.millis)
+    def expectHandOverInProgress(): Unit = probe.expectMsg(HandOverInProgress)
     def expectHandOverDone(): Unit = probe.expectMsg(HandOverDone)
 
     def handOver(): Unit = {
@@ -107,6 +110,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
     val first = new Peer(firstSys, name)
     val second = new Peer(secondSys, name)
     val fourth = new Peer(fourthSys, name)
+    val fifth = new Peer(fifthSys, name)
 
     // when false the test replies to the manager's request for the cluster state
     @volatile var replyWithClusterState = true
@@ -470,6 +474,38 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
       val nonMember = new Peer(nonMemberSys, "not-member")
       nonMember.send(HandOverDone)
       setup.expectOldest()
+    }
+  }
+
+  "A ClusterSingletonManager that was oldest" must {
+
+    "request take over from the new oldest, when the next oldest is exiting too" in {
+      val setup = new Setup("retarget-take-over", secondExitsBeforeFirst)
+      setup.second.send(TakeOverFromMe)
+      setup.second.expectHandOverToMe()
+      setup.second.handOver()
+      setup.expectOldest()
+      setup.selfExiting()
+      setup.exitingCompleted should ===(false)
+
+      // fourth is seen as the next oldest before it is seen as exiting, and it will not take over
+      setup.manager ! oldest(fourthSys)
+      setup.transitions.expectMsg(FSM.Transition(setup.manager, Oldest, WasOldest))
+      setup.fourth.expectTakeOverFromMe()
+
+      setup.manager ! oldest(fifthSys)
+      setup.fifth.expectTakeOverFromMe()
+      // the retries go to fifth
+      setup.fifth.expectTakeOverFromMe()
+      setup.fourth.expectNoTakeOverFromMe()
+      setup.exitingCompleted should ===(false)
+
+      setup.fifth.send(HandOverToMe)
+      setup.fifth.expectHandOverInProgress()
+      setup.fifth.expectHandOverDone()
+      setup.transitions.expectMsg(FSM.Transition(setup.manager, WasOldest, HandingOver))
+      setup.transitions.expectMsg(FSM.Transition(setup.manager, HandingOver, End))
+      setup.exitingCompleted should ===(true)
     }
   }
 }

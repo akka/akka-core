@@ -1144,6 +1144,32 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       } else
         throw new ClusterSingletonManagerIsStuck(s"Expected hand-over to [$newOldestOption] never occurred")
 
+    case Event(OldestChanged(oldestOption), WasOldestData(singleton, newOldestOption)) =>
+      // The node that was asked to take over may itself be exiting, in which case it will not take over. Ask the new
+      // oldest instead, which accepts the hand-over from any of its previous oldest.
+      oldestChangedReceived = true
+      oldestOption match {
+        case Some(a) if a == cluster.selfUniqueAddress || newOldestOption.contains(a) =>
+          getNextOldestChanged()
+          stay()
+        case Some(a) if !selfExited && removed.contains(a) =>
+          // same as in handleOldestChanged
+          gotoHandingOver(singleton, None)
+        case _ =>
+          logInfo(
+            "WasOldest observed OldestChanged: [{} -> {}]",
+            newOldestOption.map(_.address),
+            oldestOption.map(_.address))
+          getNextOldestChanged()
+          if (!preparingForFullShutdown) {
+            oldestOption.foreach(node => peer(node.address) ! TakeOverFromMe)
+            val delay =
+              if (oldestOption.isEmpty && selfExited && isOnlyMember) Duration.Zero else handOverRetryInterval
+            startSingleTimer(TakeOverRetryTimer, TakeOverRetry(1), delay)
+          }
+          stay().using(WasOldestData(singleton, oldestOption))
+      }
+
     case Event(HandOverToMe, WasOldestData(singleton, _)) =>
       gotoHandingOver(singleton, Some(sender()))
 
@@ -1302,6 +1328,11 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
     case Event(TakeOverFromMe, _) =>
       log.debug("Ignoring TakeOver request in [{}] from [{}].", stateName, sender().path.address)
       stay()
+    case Event(OldestChanged(oldestOption), _) =>
+      // requested in WasOldest, but delivered after leaving it
+      oldestChangedReceived = true
+      log.debug("Ignoring OldestChanged in [{}]: [{}].", stateName, oldestOption.map(_.address))
+      stay()
     case Event(Cleanup, _) =>
       cleanupOverdueNotMemberAnyMore()
       stay()
@@ -1366,7 +1397,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
   }
 
   onTransition {
-    case _ -> (Younger | Oldest) => getNextOldestChanged()
+    case _ -> (Younger | Oldest | WasOldest) => getNextOldestChanged()
   }
 
   onTransition {
