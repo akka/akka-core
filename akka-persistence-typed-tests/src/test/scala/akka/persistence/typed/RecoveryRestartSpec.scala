@@ -14,12 +14,14 @@ import scala.concurrent.duration._
 
 import com.typesafe.config.Config
 import com.typesafe.config.ConfigFactory
+import org.scalatest.BeforeAndAfterEach
 import org.scalatest.wordspec.AnyWordSpecLike
 
 import akka.Done
 import akka.actor.DeadLetter
 import akka.actor.ExtendedActorSystem
 import akka.actor.UnhandledMessage
+import akka.actor.testkit.typed.scaladsl.ActorTestKit
 import akka.actor.testkit.typed.scaladsl.FishingOutcomes
 import akka.actor.testkit.typed.scaladsl.LogCapturing
 import akka.actor.testkit.typed.scaladsl.ManualTime
@@ -59,8 +61,10 @@ object RecoveryRestartSpec {
   // The test blocks the calls of a plugin for a persistence id, and completes the promise to let them continue.
   object PluginCalls {
     val LoadSnapshot = "loadSnapshot"
+    val SaveSnapshot = "saveSnapshot"
     val ReadHighestSequenceNr = "readHighestSequenceNr"
     val GetObject = "getObject"
+    val UpsertObject = "upsertObject"
 
     private val blocked = new ConcurrentHashMap[(String, String), Promise[Done]]()
     private val counts = new ConcurrentHashMap[(String, String), AtomicInteger]()
@@ -100,9 +104,10 @@ object RecoveryRestartSpec {
       PluginCalls.delayed(PluginCalls.LoadSnapshot, persistenceId)(
         Future.successful(Option(snapshots.get(persistenceId)).filter(s => criteria.matches(s.metadata))))
 
+    // stores the snapshot at once, and delays the reply while the call is blocked
     override def saveAsync(metadata: SnapshotMetadata, snapshot: Any): Future[Unit] = {
       snapshots.put(metadata.persistenceId, SelectedSnapshot(metadata, snapshot))
-      Future.successful(())
+      PluginCalls.delayed(PluginCalls.SaveSnapshot, metadata.persistenceId)(Future.successful(()))
     }
 
     override def deleteAsync(metadata: SnapshotMetadata): Future[Unit] = {
@@ -122,6 +127,20 @@ object RecoveryRestartSpec {
       extends PersistenceTestKitDurableStateStore[Any](system) {
     override def getObject(persistenceId: String): Future[GetObjectResult[Any]] =
       PluginCalls.delayed(PluginCalls.GetObject, persistenceId)(super.getObject(persistenceId))
+
+    // stores the object at once, and delays the reply while the call is blocked
+    override def upsertObject(persistenceId: String, revision: Long, value: Any, tag: String): Future[Done] =
+      PluginCalls.delayed(PluginCalls.UpsertObject, persistenceId)(
+        super.upsertObject(persistenceId, revision, value, tag))
+
+    override def upsertObject(
+        persistenceId: String,
+        revision: Long,
+        value: Any,
+        tag: String,
+        changeEvent: Any): Future[Done] =
+      PluginCalls.delayed(PluginCalls.UpsertObject, persistenceId)(
+        super.upsertObject(persistenceId, revision, value, tag, changeEvent))
   }
 
   class BlockingDurableStateStoreProvider(system: ExtendedActorSystem) extends DurableStateStoreProvider {
@@ -153,6 +172,36 @@ object RecoveryRestartSpec {
     ManualTime.config.withFallback(ConfigFactory.parseString("""
       akka.persistence.max-concurrent-recoveries = 2
       """)).withFallback(pluginConfig)
+
+  def takePermit(testKit: ActorTestKit, probe: TestProbe[Any]): Unit = {
+    Persistence(testKit.system.toClassic).recoveryPermitter.tell(RequestRecoveryPermit, probe.ref.toClassic)
+    probe.expectMessage(RecoveryPermitGranted)
+  }
+
+  def returnPermit(testKit: ActorTestKit, probe: TestProbe[Any]): Unit =
+    Persistence(testKit.system.toClassic).recoveryPermitter.tell(ReturnRecoveryPermit, probe.ref.toClassic)
+
+  // Takes the free recovery permits, checks that one more request waits, and returns them all.
+  def expectFreePermits(testKit: ActorTestKit, n: Int): Unit = {
+    val holders = (1 to n).map(_ => testKit.createTestProbe[Any]())
+    val waiting = testKit.createTestProbe[Any]()
+    try {
+      holders.foreach(takePermit(testKit, _))
+      Persistence(testKit.system.toClassic).recoveryPermitter.tell(RequestRecoveryPermit, waiting.ref.toClassic)
+      waiting.expectNoMessage(200.millis)
+      returnPermit(testKit, holders.head)
+      waiting.expectMessage(RecoveryPermitGranted)
+    } finally {
+      // also after a failure, so that the next test has the permits
+      (holders :+ waiting).foreach(returnPermit(testKit, _))
+    }
+  }
+
+  def awaitCalls(testKit: ActorTestKit, call: String, persistenceId: PersistenceId, n: Int): Unit =
+    testKit.createTestProbe[Any]().awaitAssert {
+      val count = PluginCalls.count(call, persistenceId)
+      assert(count == n, s"[$count] calls of [$call] for [$persistenceId], expected [$n]")
+    }
 
   final case class Ping(replyTo: ActorRef[Done])
 
@@ -197,13 +246,30 @@ object RecoveryRestartSpec {
 class RecoveryRestartSpec
     extends ScalaTestWithActorTestKit(RecoveryRestartSpec.config)
     with AnyWordSpecLike
+    with BeforeAndAfterEach
     with LogCapturing {
 
   import RecoveryRestartSpec._
 
-  private val manualTime = ManualTime()
+  // Stopped and returned after each test, also after a failure, so that the next test has the permits.
+  private var entities = List.empty[ActorRef[Ping]]
+  private var permitHolders = List.empty[TestProbe[Any]]
 
-  private val permitter = Persistence(system.toClassic).recoveryPermitter
+  override protected def afterEach(): Unit = {
+    entities.foreach(testKit.stop(_))
+    permitHolders.foreach(returnPermit)
+    entities = Nil
+    permitHolders = Nil
+    super.afterEach()
+  }
+
+  private def spawnEntity(behavior: Behavior[Ping]): ActorRef[Ping] = {
+    val entity = spawn(behavior)
+    entities = entity :: entities
+    entity
+  }
+
+  private val manualTime = ManualTime()
 
   private var pidCounter = 0
   private def nextPid(): PersistenceId = {
@@ -220,27 +286,18 @@ class RecoveryRestartSpec
       .onFailure[DeathPactException](SupervisorStrategy.restartWithBackoff(1.second, 1.second, 0.0))
 
   private def takePermit(probe: TestProbe[Any]): Unit = {
-    permitter.tell(RequestRecoveryPermit, probe.ref.toClassic)
-    probe.expectMessage(RecoveryPermitGranted)
+    permitHolders = probe :: permitHolders
+    RecoveryRestartSpec.takePermit(testKit, probe)
   }
 
   private def returnPermit(probe: TestProbe[Any]): Unit =
-    permitter.tell(ReturnRecoveryPermit, probe.ref.toClassic)
+    RecoveryRestartSpec.returnPermit(testKit, probe)
 
-  // Takes the free permits, checks that one more request waits, and returns them all.
-  private def expectFreePermits(n: Int): Unit = {
-    val holders = (1 to n).map(_ => createTestProbe[Any]())
-    holders.foreach(takePermit)
-    val waiting = createTestProbe[Any]()
-    permitter.tell(RequestRecoveryPermit, waiting.ref.toClassic)
-    waiting.expectNoMessage(200.millis)
-    returnPermit(holders.head)
-    waiting.expectMessage(RecoveryPermitGranted)
-    (holders.tail :+ waiting).foreach(returnPermit)
-  }
+  private def expectFreePermits(n: Int): Unit =
+    RecoveryRestartSpec.expectFreePermits(testKit, n)
 
   private def awaitCalls(call: String, persistenceId: PersistenceId, n: Int): Unit =
-    createTestProbe[Any]().awaitAssert(PluginCalls.count(call, persistenceId) shouldBe n)
+    RecoveryRestartSpec.awaitCalls(testKit, call, persistenceId, n)
 
   private case object Marker
 
@@ -274,7 +331,7 @@ class RecoveryRestartSpec
         holders.foreach(takePermit)
 
         val childProbe = createTestProbe[ActorRef[Done]]()
-        val entity = spawn(restartOnDeathPact(kind.behavior(nextPid(), childProbe.ref)))
+        val entity = spawnEntity(restartOnDeathPact(kind.behavior(nextPid(), childProbe.ref)))
         childProbe.receiveMessage() ! Done
         // restarted
         childProbe.receiveMessage()
@@ -291,7 +348,7 @@ class RecoveryRestartSpec
         val pid = nextPid()
         val blocked = PluginCalls.block(phase.call, pid)
         val childProbe = createTestProbe[ActorRef[Done]]()
-        val entity = spawn(restartOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
+        val entity = spawnEntity(restartOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
         val child = childProbe.receiveMessage()
         awaitCalls(phase.call, pid, 1)
 
@@ -310,7 +367,7 @@ class RecoveryRestartSpec
         val pid = nextPid()
         val blocked = PluginCalls.block(phase.call, pid)
         val childProbe = createTestProbe[ActorRef[Done]]()
-        val entity = spawn(restartWithBackoffOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
+        val entity = spawnEntity(restartWithBackoffOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
         val child = childProbe.receiveMessage()
         awaitCalls(phase.call, pid, 1)
 
@@ -331,7 +388,7 @@ class RecoveryRestartSpec
         val pid = nextPid()
         val blocked = PluginCalls.block(phase.call, pid)
         val childProbe = createTestProbe[ActorRef[Done]]()
-        val entity = spawn(restartOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
+        val entity = spawnEntity(restartOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
         val child = childProbe.receiveMessage()
         awaitCalls(phase.call, pid, 1)
         manualTime.timePasses(2500.millis)
@@ -356,7 +413,7 @@ class RecoveryRestartSpec
       val pid = nextPid()
       val blocked = PluginCalls.block(PluginCalls.ReadHighestSequenceNr, pid)
       val childProbe = createTestProbe[ActorRef[Done]]()
-      val entity = spawn(restartOnDeathPact(eventSourced(pid, childProbe.ref)))
+      val entity = spawnEntity(restartOnDeathPact(eventSourced(pid, childProbe.ref)))
       val child = childProbe.receiveMessage()
       awaitCalls(PluginCalls.ReadHighestSequenceNr, pid, 1)
 

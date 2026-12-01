@@ -15,6 +15,7 @@ import org.slf4j.MDC
 import akka.actor.{ ActorRef => ClassicActorRef }
 import akka.actor.Cancellable
 import akka.actor.WrappedMessage
+import akka.actor.typed.MessageAdaptionFailure
 import akka.actor.typed.Signal
 import akka.actor.typed.scaladsl.ActorContext
 import akka.annotation.InternalApi
@@ -180,22 +181,31 @@ private[akka] final class BehaviorSetup[C, E, S](
    *
    * `catchAndLog=true` should be used for "unknown" signals in the phases before Running
    * to avoid restart loops if restart supervision is used.
+   *
+   * When the `signalHandler` does not handle a `MessageAdaptionFailure`, the exception of the signal is thrown,
+   * also with `catchAndLog=true`. The actor fails and supervision applies, as for other typed behaviors.
    */
   def onSignal[T](state: S, signal: Signal, catchAndLog: Boolean): Boolean = {
-    try {
-      var handled = true
-      signalHandler.applyOrElse((state, signal), (_: (S, Signal)) => handled = false)
-      handled
-    } catch {
-      case NonFatal(ex) =>
-        if (catchAndLog) {
-          internalLogger.error(s"Error while processing signal [$signal]: $ex", ex)
-          true
-        } else {
-          if (internalLogger.isDebugEnabled)
-            internalLogger.debug(s"Error while processing signal [$signal]: $ex", ex)
-          throw ex
-        }
+    val handled =
+      try {
+        var handled = true
+        signalHandler.applyOrElse((state, signal), (_: (S, Signal)) => handled = false)
+        handled
+      } catch {
+        case NonFatal(ex) =>
+          if (catchAndLog) {
+            internalLogger.error(s"Error while processing signal [$signal]: $ex", ex)
+            true
+          } else {
+            if (internalLogger.isDebugEnabled)
+              internalLogger.debug(s"Error while processing signal [$signal]: $ex", ex)
+            throw ex
+          }
+      }
+
+    signal match {
+      case MessageAdaptionFailure(ex) if !handled => throw ex
+      case _                                      => handled
     }
   }
 
