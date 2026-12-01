@@ -168,8 +168,10 @@ object RestartSettings {
      *
      * The callback is called for each failure that restarts the stream, also when logging is disabled for the
      * stream, and then is the only logging of the failure. This includes a wrapped sink or flow that cancels
-     * its upstream with a failure, which the default logging does not log. [[RestartFailure.defaultLogLevel]] tells
-     * what the default logging would have done, and [[RestartFailure.logDefault]] does it.
+     * its upstream with a failure. The default logging does not log such failures, so for them
+     * [[RestartFailure.defaultLogLevel]] is off, [[RestartFailure.defaultVerbose]] is false and
+     * [[RestartFailure.logDefault]] does nothing. For other failures, `defaultLogLevel` tells what the default
+     * logging would have done, and `logDefault` does it.
      *
      * The callback runs inside the stream operator, on the thread of the stream's dispatcher. It must be lightweight
      * and must not block. If one settings instance is used by several running streams, the callback can be called

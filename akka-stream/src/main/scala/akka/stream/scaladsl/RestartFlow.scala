@@ -218,10 +218,15 @@ private abstract class RestartWithBackoffLogic[S <: Shape](
   private def logFailureDefault(ex: Throwable): Unit =
     logIt(s"Restarting stream due to failure [${restartCount + 1}]: $ex", OptionVal.Some(ex))
 
-  private def logFailure(ex: Throwable): Unit = {
+  /**
+   * @param loggedByDefault false for failures that arrive as a cancellation of the wrapped part, which the
+   *                        default logging does not log
+   */
+  private def logFailure(ex: Throwable, loggedByDefault: Boolean = true): Unit = {
     logSettings.failureLogging match {
       case OptionVal.Some(callback) =>
-        val defaultLevel = if (loggingEnabled) logLevel(Logging.ErrorLevel) else Logging.OffLevel
+        val defaultLevel =
+          if (loggedByDefault && loggingEnabled) logLevel(Logging.ErrorLevel) else Logging.OffLevel
         val defaultVerbose = defaultLevel match {
           case Logging.ErrorLevel   => logFullStackTrace
           case Logging.WarningLevel => logFullStackTrace && !ex.isInstanceOf[NoStackTrace]
@@ -234,13 +239,13 @@ private abstract class RestartWithBackoffLogic[S <: Shape](
             defaultLevel,
             defaultVerbose,
             log,
-            () => logFailureDefault(ex)))
+            () => if (loggedByDefault) logFailureDefault(ex)))
         catch {
           case NonFatal(e) =>
-            e.addSuppressed(ex)
+            if (e ne ex) e.addSuppressed(ex)
             throw e
         }
-      case _ => logFailureDefault(ex)
+      case _ => if (loggedByDefault) logFailureDefault(ex)
     }
   }
 
@@ -300,8 +305,7 @@ private abstract class RestartWithBackoffLogic[S <: Shape](
         if (finishing || maxRestartsReached() || onlyOnFailures || !settings.restartOn(cause)) {
           cancel(in, cause)
         } else {
-          // only with a callback, the default logging does not log cancellations
-          if (!cause.isInstanceOf[NonFailureCancellation] && logSettings.failureLogging.isDefined) logFailure(cause)
+          if (!cause.isInstanceOf[NonFailureCancellation]) logFailure(cause, loggedByDefault = false)
           scheduleRestartTimer()
         }
       }
