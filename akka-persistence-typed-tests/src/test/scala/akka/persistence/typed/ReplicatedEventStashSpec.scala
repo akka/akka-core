@@ -280,7 +280,7 @@ class ReplicatedEventStashSpec
 
     // The entity unstashes SendToSelf first, so the event is in the mailbox before the message that continues the
     // unstash after the recursion limit. The entity receives the event while it waits for that message.
-    Seq(streamB1, publishedB1).foreach {
+    Seq(streamB1, publishedB1, publishedB1WithReply).foreach {
       case (kind, event, replies) =>
         s"handle a replicated event while a long stash is unstashed, for $kind" in {
           val id = nextEntityId()
