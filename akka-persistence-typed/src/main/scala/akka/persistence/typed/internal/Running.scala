@@ -826,8 +826,7 @@ private[akka] object Running {
       if (isStashEmpty) {
         recursiveUnstashOne = 0
         // Also stops after a message that does not run applySideEffects, such as an ignored replicated event.
-        // isStashEmpty has the same result as the check in applySideEffects, because unstash-all is only in
-        // progress while the user stash has messages.
+        // isStashEmpty matches the check there, since unstash-all only runs while the user stash has messages.
         if (state.receivedPoisonPill) Behaviors.stopped
         else behavior
       } else {
