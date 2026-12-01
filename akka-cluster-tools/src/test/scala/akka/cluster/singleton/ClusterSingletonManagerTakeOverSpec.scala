@@ -35,6 +35,19 @@ object ClusterSingletonManagerTakeOverSpec {
       case msg => probe.forward(msg)
     }
   }
+
+  /** Wraps the OldestChangedBuffer of the manager, and tells the probe about each request for the next change. */
+  class RecordingOldestChangedBuffer(bufferProps: Props, probe: ActorRef) extends Actor {
+    import ClusterSingletonManager.Internal.OldestChangedBuffer.GetNext
+    private val buffer = context.actorOf(bufferProps)
+    def receive = {
+      case GetNext =>
+        probe ! GetNext
+        buffer.forward(GetNext)
+      case msg if sender() == buffer => context.parent.forward(msg)
+      case msg                       => buffer.forward(msg)
+    }
+  }
 }
 
 /**
@@ -54,6 +67,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
   """) {
 
   import ClusterSingletonManager.Internal._
+  import ClusterSingletonManager.Internal.OldestChangedBuffer.GetNext
   import ClusterSingletonManager.Internal.OldestChangedBuffer.OldestChanged
   import ClusterSingletonManagerTakeOverSpec._
 
@@ -133,6 +147,8 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
     @volatile var replyWithClusterState = true
     @volatile private var exitingProgress: Future[Done] = _
     val transitions = TestProbe()(thirdSys)
+    // the manager's requests for the next change of oldest, from its OldestChangedBuffer
+    val bufferRequests = TestProbe()(thirdSys)
     val manager = thirdSys.actorOf(
       Props(
         new ClusterSingletonManager(
@@ -140,6 +156,8 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
           PoisonPill,
           ClusterSingletonManagerSettings(thirdSys).withRemovalMargin(1.minute)) {
           exitingProgress = memberExitingProgress.future
+          override private[akka] def oldestChangedBufferProps: Props =
+            Props(new RecordingOldestChangedBuffer(super.oldestChangedBufferProps, bufferRequests.ref))
           override private[akka] def requestClusterState(): Unit =
             if (replyWithClusterState) super.requestClusterState()
         }),
@@ -160,6 +178,10 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
     }
 
     def exitingCompleted: Boolean = exitingProgress.isCompleted
+
+    /** Discards the requests for the next change of oldest that have been made so far. */
+    def ignoreBufferRequests(): Unit =
+      bufferRequests.receiveWhile(max = 5.seconds, idle = 500.millis) { case GetNext => () }
 
     /** The manager sees that the node has been removed from the cluster. */
     def removed(sys: ActorSystem): Unit =
@@ -563,6 +585,14 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
       setup.second.handOver()
       setup.expectOldest()
     }
+
+    "take over when the only remaining previous oldest had nothing to hand over" in {
+      // no other previous oldest can be running the singleton
+      val setup = new Setup("nothing-to-hand-over-only", secondExitsBeforeFirst, alreadyRemoved = List(secondSys))
+      setup.first.expectHandOverToMe()
+      setup.first.send(setup.first.nothingToHandOver)
+      setup.expectOldest()
+    }
   }
 
   "A ClusterSingletonManager that was oldest" must {
@@ -575,14 +605,18 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
       setup.expectOldest()
       setup.selfExiting()
       setup.exitingCompleted should ===(false)
+      setup.ignoreBufferRequests()
 
       // fourth is seen as the next oldest before it is seen as exiting, and it will not take over
       setup.manager ! oldest(fourthSys)
       setup.transitions.expectMsg(FSM.Transition(setup.manager, Oldest, WasOldest))
       setup.fourth.expectTakeOverFromMe()
+      // follows the changes of oldest
+      setup.bufferRequests.expectMsg(GetNext)
 
       setup.manager ! oldest(fifthSys)
       setup.fifth.expectTakeOverFromMe()
+      setup.bufferRequests.expectMsg(GetNext)
       // the retries go to fifth
       setup.fifth.expectTakeOverFromMe()
       setup.fourth.expectNoTakeOverFromMe()
@@ -594,6 +628,26 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
       setup.transitions.expectMsg(FSM.Transition(setup.manager, WasOldest, HandingOver))
       setup.transitions.expectMsg(FSM.Transition(setup.manager, HandingOver, End))
       setup.exitingCompleted should ===(true)
+    }
+
+    "not request changes of oldest until it is exiting" in {
+      val setup = new Setup("was-oldest-not-exiting", secondExitsBeforeFirst)
+      setup.second.requestTakeOver()
+      setup.second.expectHandOverToMe()
+      setup.second.handOver()
+      setup.expectOldest()
+      setup.ignoreBufferRequests()
+
+      // the oldest moves away from this node, which is not exiting
+      setup.manager ! oldest(fourthSys)
+      setup.transitions.expectMsg(FSM.Transition(setup.manager, Oldest, WasOldest))
+      setup.fourth.expectTakeOverFromMe()
+      // A change, such as this node becoming oldest again when fourth is removed, must be kept for Younger. On the
+      // way there, it would be consumed in WasOldest or dropped in HandingOver.
+      setup.bufferRequests.expectNoMessage(1.second)
+
+      setup.selfExiting()
+      setup.bufferRequests.expectMsg(GetNext)
     }
   }
 }

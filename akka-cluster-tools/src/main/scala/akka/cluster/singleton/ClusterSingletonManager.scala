@@ -655,8 +655,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
 
   when(Start) {
     case Event(StartOldestChangedBuffer, _) =>
-      oldestChangedBuffer =
-        context.actorOf(Props(new OldestChangedBuffer(role)).withDispatcher(context.props.dispatcher))
+      oldestChangedBuffer = context.actorOf(oldestChangedBufferProps.withDispatcher(context.props.dispatcher))
       getNextOldestChanged()
       stay()
 
@@ -790,9 +789,11 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
         case Some(node) if uid.isEmpty && isReplacedByNewIncarnation(node) =>
           // from an earlier version, which doesn't include the uid
           previousOldestRestarted(node, previousOldest.filterNot(_ == node))
-        case Some(_) if handedOver.contains(false) =>
+        case Some(node)
+            if handedOver.contains(false) && !previousOldest.forall(n => n == node || removed.contains(n)) =>
           // The same incarnation regards itself as younger, so it didn't hand over, and the singleton may be running at
           // another of the previous oldest. That will request this node to take over when it sees this node as oldest.
+          // When there is no other previous oldest that can be running it, this is handled as a hand-over below.
           logInfo(
             "Ignoring HandOverDone in BecomingOldest from [{}], which had nothing to hand over. Previous oldest [{}]",
             senderAddress,
@@ -859,10 +860,15 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
     case Event(TakeOverFromMe(uid), BecomingOldestData(previousOldest)) =>
       val senderAddress = sender().path.address
       val senderUniqueAddressOption = uid match {
-        case Some(u) => Some(UniqueAddress(senderAddress, u))
-        case None    =>
-          // from an earlier version, which doesn't include the uid
-          cluster.state.members.collectFirst { case m if m.address == senderAddress => m.uniqueAddress }
+        case Some(u) if previousOldest.nonEmpty =>
+          // checked against previousOldest below, so it doesn't have to be a member any more
+          Some(UniqueAddress(senderAddress, u))
+        case _ =>
+          // From an earlier version, which doesn't include the uid, or when there is no known previous oldest. Then it
+          // must be a member, so that a delayed request from a removed node isn't taken as the previous oldest.
+          cluster.state.members.collectFirst {
+            case m if m.address == senderAddress && uid.forall(_ == m.uniqueAddress.longUid) => m.uniqueAddress
+          }
       }
       senderUniqueAddressOption match {
         case None =>
@@ -966,6 +972,9 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
     memberExitingProgress.trySuccess(Done)
     goto(End).using(EndData)
   }
+
+  /** INTERNAL API: overridden in tests */
+  @InternalApi private[akka] def oldestChangedBufferProps: Props = Props(new OldestChangedBuffer(role))
 
   /** INTERNAL API: overridden in tests */
   @InternalApi private[akka] def requestClusterState(): Unit =
@@ -1172,16 +1181,14 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
         throw new ClusterSingletonManagerIsStuck(s"Expected hand-over to [$newOldestOption] never occurred")
 
     case Event(OldestChanged(oldestOption), WasOldestData(singleton, newOldestOption)) =>
-      // The node that was asked to take over may itself be exiting, in which case it will not take over. Ask the new
-      // oldest instead, which accepts the hand-over from any of its previous oldest.
+      // Only requested when self is exiting. The node that was asked to take over may itself be exiting, in which case
+      // it will not take over. Ask the new oldest instead, which accepts the hand-over from any of its previous oldest.
       oldestChangedReceived = true
       oldestOption match {
         case Some(a) if a == cluster.selfUniqueAddress || newOldestOption.contains(a) =>
+          // self is from before the OldestChangedBuffer saw SelfExiting
           getNextOldestChanged()
           stay()
-        case Some(a) if !selfExited && removed.contains(a) =>
-          // same as in handleOldestChanged
-          gotoHandingOver(singleton, None)
         case _ =>
           logInfo(
             "WasOldest observed OldestChanged: [{} -> {}]",
@@ -1217,6 +1224,8 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       selfMemberExited()
       // complete memberExitingProgress when handOverDone
       sender() ! Done // reply to ask
+      // follow the changes of oldest from now on, see OldestChanged in WasOldest
+      getNextOldestChanged()
       if (newOldestOption.isEmpty && !preparingForFullShutdown && isOnlyMember)
         startSingleTimer(TakeOverRetryTimer, TakeOverRetry(1), Duration.Zero)
       stay()
@@ -1424,7 +1433,10 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
   }
 
   onTransition {
-    case _ -> (Younger | Oldest | WasOldest) => getNextOldestChanged()
+    case _ -> (Younger | Oldest) => getNextOldestChanged()
+    // Only when exiting, see the OldestChanged in WasOldest. Otherwise a change that Younger needs, such as this node
+    // becoming oldest again when the new oldest is removed, could be consumed in WasOldest or dropped in HandingOver.
+    case _ -> WasOldest if selfExited => getNextOldestChanged()
   }
 
   onTransition {
