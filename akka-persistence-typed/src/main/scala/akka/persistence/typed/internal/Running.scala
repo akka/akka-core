@@ -1084,7 +1084,7 @@ private[akka] object Running {
       laterEffect: Future[Effect[E, S]]): Behavior[InternalProtocol] = {
     setup.setMdcPhase(PersistenceMdc.WaitingAsyncEffect)
     recursiveUnstashOne = 0
-    setup.context.pipeToSelf(laterEffect) {
+    setup.pipeToSelf(laterEffect) {
       case Success(effect) => AsyncEffectCompleted(msg, effect)
       case Failure(exc) =>
         setup.internalLogger.debug(s"Async effect failed: $exc")
@@ -1184,7 +1184,7 @@ private[akka] object Running {
     setup.setMdcPhase(PersistenceMdc.AsyncReplicationIntercept)
     recursiveUnstashOne = 0
     val waiting = new WaitingAsyncReplicationIntercept(state)
-    setup.context.pipeToSelf(interceptResult) {
+    setup.pipeToSelf(interceptResult) {
       case Success(_) =>
         // the state of the wait knows if PoisonPill was received
         AsyncReplicationInterceptCompleted(() => next(new HandlingCommands(waiting.state)))

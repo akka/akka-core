@@ -5,6 +5,8 @@
 package akka.persistence.typed.internal
 
 import scala.concurrent.ExecutionContext
+import scala.concurrent.Future
+import scala.util.Try
 import scala.util.control.NonFatal
 
 import org.slf4j.Logger
@@ -37,6 +39,11 @@ import akka.util.OptionVal
   case object NoSnapshot extends SnapshotAfterPersist
   case object SnapshotWithRetention extends SnapshotAfterPersist
   case object SnapshotWithoutRetention extends SnapshotAfterPersist
+
+  /**
+   * Result of a future that the incarnation of `setup` started, see [[BehaviorSetup#pipeToSelf]].
+   */
+  final case class FutureResult(setup: BehaviorSetup[_, _, _], msg: InternalProtocol)
 }
 
 /**
@@ -133,6 +140,13 @@ private[akka] final class BehaviorSetup[C, E, S](
     mdcPhase = phaseName
     this
   }
+
+  /**
+   * Use this instead of `context.pipeToSelf`. The message is ignored if the entity is restarted before the future is
+   * completed.
+   */
+  def pipeToSelf[T](future: Future[T])(mapResult: Try[T] => InternalProtocol): Unit =
+    context.asInstanceOf[ActorContext[Any]].pipeToSelf(future)(result => FutureResult(this, mapResult(result)))
 
   private var recoveryTimer: OptionVal[Cancellable] = OptionVal.None
 
