@@ -1,0 +1,22 @@
+/*
+ * Copyright (C) 2009-2025 Lightbend Inc. <https://www.lightbend.com>
+ */
+
+syntax = "proto2";
+
+option java_package = "akka.cluster.singleton.protobuf.msg";
+option optimize_for = SPEED;
+
+// The payload was empty in earlier versions, and is ignored by them.
+message HandOverDone {
+  // true if the sender has handed over the singleton, false if it had nothing to hand over
+  optional bool handedOver = 1;
+  // the longUid of the sender's UniqueAddress
+  optional int64 uid = 2;
+}
+
+// The payload was empty in earlier versions, and is ignored by them.
+message TakeOverFromMe {
+  // the longUid of the sender's UniqueAddress
+  optional int64 uid = 1;
+}

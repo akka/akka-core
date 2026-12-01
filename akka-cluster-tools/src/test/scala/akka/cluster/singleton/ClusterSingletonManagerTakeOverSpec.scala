@@ -94,14 +94,31 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
     def send(msg: Any): Unit = thirdManager.tell(msg, ref)
     def expectHandOverToMe(): Unit = probe.expectMsg(HandOverToMe)
     def expectNoHandOverToMe(max: FiniteDuration = 500.millis): Unit = probe.expectNoMessage(max)
-    def expectTakeOverFromMe(): Unit = probe.expectMsg(TakeOverFromMe)
+    def expectTakeOverFromMe(): Unit =
+      probe.expectMsg(TakeOverFromMe(uid = Some(Cluster(thirdSys).selfUniqueAddress.longUid)))
     def expectNoTakeOverFromMe(): Unit = probe.expectNoMessage(100.millis)
     def expectHandOverInProgress(): Unit = probe.expectMsg(HandOverInProgress)
-    def expectHandOverDone(): Unit = probe.expectMsg(HandOverDone)
+    def expectHandOverDone(): Unit =
+      probe.expectMsg(HandOverDone(handedOver = Some(true), uid = Some(Cluster(thirdSys).selfUniqueAddress.longUid)))
+    def expectNothingToHandOver(): Unit =
+      probe.expectMsg(HandOverDone(handedOver = Some(false), uid = Some(Cluster(thirdSys).selfUniqueAddress.longUid)))
+
+    private val uid = Cluster(sys).selfUniqueAddress.longUid
+    // HandOverDone as sent by this node, after handing over or when it had nothing to hand over
+    def handedOver: HandOverDone = HandOverDone(handedOver = Some(true), uid = Some(uid))
+    def nothingToHandOver: HandOverDone = HandOverDone(handedOver = Some(false), uid = Some(uid))
+
+    /** The reply of this node's manager in Younger, from an earlier version or from this version. */
+    def reply(fromEarlierVersion: Boolean): HandOverDone =
+      if (fromEarlierVersion) HandOverDone(None, None) else nothingToHandOver
+
+    /** TakeOverFromMe as sent by this node, or by an earlier version that doesn't include the uid. */
+    def requestTakeOver(fromEarlierVersion: Boolean = false): Unit =
+      send(TakeOverFromMe(uid = if (fromEarlierVersion) None else Some(uid)))
 
     def handOver(): Unit = {
       send(HandOverInProgress)
-      send(HandOverDone)
+      send(handedOver)
     }
   }
 
@@ -201,7 +218,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
 
     "take over from first, when first exits before second" in {
       val setup = new Setup("exit-1-2-holder-1", firstExitsBeforeSecond)
-      setup.first.send(TakeOverFromMe)
+      setup.first.requestTakeOver()
       setup.first.expectHandOverToMe()
       setup.first.handOver()
       setup.expectOldest()
@@ -209,7 +226,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
 
     "take over from second, when first exits before second" in {
       val setup = new Setup("exit-1-2-holder-2", firstExitsBeforeSecond)
-      setup.second.send(TakeOverFromMe)
+      setup.second.requestTakeOver()
       setup.second.expectHandOverToMe()
       setup.second.handOver()
       setup.expectOldest()
@@ -217,7 +234,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
 
     "take over from first, when second exits before first" in {
       val setup = new Setup("exit-2-1-holder-1", secondExitsBeforeFirst)
-      setup.first.send(TakeOverFromMe)
+      setup.first.requestTakeOver()
       setup.first.expectHandOverToMe()
       setup.first.handOver()
       setup.expectOldest()
@@ -225,7 +242,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
 
     "take over from second, when second exits before first" in {
       val setup = new Setup("exit-2-1-holder-2", secondExitsBeforeFirst)
-      setup.second.send(TakeOverFromMe)
+      setup.second.requestTakeOver()
       setup.second.expectHandOverToMe()
       setup.second.handOver()
       setup.expectOldest()
@@ -235,18 +252,44 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
       // second is dropped from the initial list [first, second], and then added first when it's observed as oldest
       val setup = new Setup("head-not-oldest", firstExitsBeforeSecond, alreadyRemoved = List(secondSys))
       setup.second.expectHandOverToMe()
-      setup.first.send(TakeOverFromMe)
+      setup.first.requestTakeOver()
       setup.first.expectHandOverToMe()
       setup.first.handOver()
       setup.expectOldest()
     }
 
+    // fourth is only there to be the first of previous oldest, which the HandOverToMe retries go to
+    def observedNonMember = List(oldest(nonMemberSys), oldest(fourthSys), oldest(thirdSys))
+
+    "take over from a previous oldest that is not a member any more" in {
+      val setup = new Setup("take-over-not-member", observedNonMember)
+      val nonMember = new Peer(nonMemberSys, "take-over-not-member")
+      setup.fourth.expectHandOverToMe()
+      nonMember.requestTakeOver()
+      nonMember.expectHandOverToMe()
+      nonMember.handOver()
+      setup.expectOldest()
+    }
+
+    "not take over from a previous oldest that is not a member any more, when from an earlier version" in {
+      // an earlier version doesn't include the uid, so it is only known from the members
+      val setup = new Setup("take-over-not-member-earlier", observedNonMember)
+      val nonMember = new Peer(nonMemberSys, "take-over-not-member-earlier")
+      EventFilter
+        .info(start = "Ignoring TakeOver request from unknown node", occurrences = 1)
+        .intercept {
+          nonMember.requestTakeOver(fromEarlierVersion = true)
+        }(thirdSys)
+      nonMember.expectNoHandOverToMe()
+      setup.expectStillBecomingOldest()
+    }
+
     "complete the hand-over even if another previous oldest also requested take over" in {
       val setup = new Setup("two-requests", secondExitsBeforeFirst)
-      setup.second.send(TakeOverFromMe)
+      setup.second.requestTakeOver()
       setup.second.expectHandOverToMe()
       // e.g. delayed, sent before it handed over to second
-      setup.first.send(TakeOverFromMe)
+      setup.first.requestTakeOver()
       setup.first.expectHandOverToMe()
       setup.second.handOver()
       setup.expectOldest()
@@ -255,15 +298,16 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
     "not take over from a node that has not been oldest before it" in {
       val setup = new Setup("not-listed", firstExitsBeforeSecond)
       EventFilter
-        .info(start = "Ignoring TakeOver request", occurrences = 1)
+        .info(start = "Ignoring TakeOver request", occurrences = 2)
         .intercept {
-          setup.fourth.send(TakeOverFromMe)
+          setup.fourth.requestTakeOver()
+          setup.fourth.requestTakeOver(fromEarlierVersion = true)
         }(thirdSys)
       setup.fourth.expectNoHandOverToMe()
       EventFilter
         .info(start = "Ignoring HandOverDone", occurrences = 1)
         .intercept {
-          setup.fourth.send(HandOverDone)
+          setup.fourth.send(setup.fourth.handedOver)
         }(thirdSys)
       setup.expectStillBecomingOldest()
     }
@@ -280,7 +324,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
       setup.transitions.expectNoMessage(2.seconds)
       setup.exitingCompleted should ===(false)
 
-      setup.first.send(HandOverDone)
+      setup.first.send(setup.first.handedOver)
       setup.expectHandOverToFourth()
     }
 
@@ -296,7 +340,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
     "hand over to the next oldest when take over is requested after exiting" in {
       val setup = new Setup("exiting-take-over", secondExitsBeforeFirst)
       setup.selfExiting()
-      setup.second.send(TakeOverFromMe)
+      setup.second.requestTakeOver()
       setup.second.expectHandOverToMe()
       setup.second.handOver()
       setup.expectHandOverToFourth()
@@ -398,6 +442,12 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
       setup.transitions.expectNoMessage(500.millis)
     }
 
+    "reply to HandOverToMe that it has nothing to hand over when younger" in {
+      val setup = new YoungerSetup("younger-reply")
+      setup.first.send(HandOverToMe)
+      setup.first.expectNothingToHandOver()
+    }
+
     "request hand-over when the own status has been confirmed" in {
       val setup = new YoungerSetup("confirmed-status")
       setup.replyWithClusterState = false
@@ -410,69 +460,107 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
       setup.transitions.expectMsg(FSM.Transition(setup.manager, BecomingOldest, Oldest))
     }
 
-    "not take over when another incarnation confirms, but a previous oldest may still run the singleton" in {
+    for (fromEarlierVersion <- List(true, false)) {
+      val version = if (fromEarlierVersion) "from an earlier version" else "with uid"
+      val suffix = if (fromEarlierVersion) "earlier" else "uid"
+
+      s"not take over when another incarnation confirms, but a previous oldest may still run the singleton ($version)" in {
+        val setup = new Setup(
+          s"restarted-head-$suffix",
+          List(oldestPreviousIncarnation(firstSys), oldest(thirdSys)),
+          alreadyRemoved = List(firstSys))
+        setup.first.expectHandOverToMe()
+        // "probably quickly restarted with same hostname:port", but second may have taken over from the old incarnation
+        setup.first.send(setup.first.reply(fromEarlierVersion))
+        setup.expectStillBecomingOldest()
+
+        setup.second.expectHandOverToMe()
+        // and retries
+        setup.second.expectHandOverToMe()
+        setup.first.expectNoHandOverToMe()
+        setup.second.handOver()
+        setup.expectOldest()
+      }
+
+      s"ask the next previous oldest again when another incarnation confirms after hand-over in progress ($version)" in {
+        val setup = new Setup(
+          s"restarted-in-progress-$suffix",
+          List(oldestPreviousIncarnation(firstSys), oldest(thirdSys)),
+          alreadyRemoved = List(firstSys))
+        setup.second.requestTakeOver()
+        setup.second.expectHandOverToMe()
+        // stops the retries
+        setup.second.send(HandOverInProgress)
+        setup.first.send(setup.first.reply(fromEarlierVersion))
+        setup.expectStillBecomingOldest()
+        setup.second.expectHandOverToMe()
+        setup.second.handOver()
+        setup.expectOldest()
+      }
+
+      s"not take over when another incarnation, that isn't the first of previous oldest, confirms ($version)" in {
+        val setup = new Setup(
+          s"restarted-not-head-$suffix",
+          List(oldestPreviousIncarnation(firstSys), oldest(nonMemberSys), oldest(thirdSys)),
+          alreadyRemoved = List(firstSys))
+        setup.first.send(setup.first.reply(fromEarlierVersion))
+        setup.expectStillBecomingOldest()
+        setup.second.handOver()
+        setup.expectOldest()
+      }
+
+      s"take over, without waiting for the removal margin, when all previous oldest are other incarnations ($version)" in {
+        val setup = new Setup(
+          s"restarted-all-$suffix",
+          List(oldestPreviousIncarnation(secondSys), oldestPreviousIncarnation(firstSys), oldest(thirdSys)),
+          alreadyRemoved = List(firstSys, secondSys))
+        setup.first.expectHandOverToMe()
+        setup.first.send(setup.first.reply(fromEarlierVersion))
+        setup.expectStillBecomingOldest()
+        setup.second.expectHandOverToMe()
+        setup.second.send(setup.second.reply(fromEarlierVersion))
+        setup.expectOldest()
+      }
+
+      s"take over when a previous oldest, that is not a member any more, confirms ($version)" in {
+        val setup =
+          new Setup(
+            s"not-member-$suffix",
+            List(oldest(nonMemberSys), oldest(thirdSys)),
+            alreadyRemoved = List(firstSys))
+        val nonMember = new Peer(nonMemberSys, s"not-member-$suffix")
+        nonMember.send(if (fromEarlierVersion) HandOverDone(None, None) else nonMember.handedOver)
+        setup.expectOldest()
+      }
+    }
+
+    "not take over when another incarnation, that is not a member yet, confirms" in {
+      // an earlier version would take over, since it can only check that against the members
       val setup = new Setup(
-        "restarted-head",
-        List(oldestPreviousIncarnation(firstSys), oldest(thirdSys)),
+        "restarted-not-member-yet",
+        List(oldestPreviousIncarnation(nonMemberSys), oldest(thirdSys)),
         alreadyRemoved = List(firstSys))
+      val nonMember = new Peer(nonMemberSys, "restarted-not-member-yet")
+      nonMember.send(nonMember.nothingToHandOver)
+      setup.expectStillBecomingOldest()
+      setup.second.expectHandOverToMe()
+      setup.second.handOver()
+      setup.expectOldest()
+    }
+
+    "not take over when a previous oldest had nothing to hand over" in {
+      val setup = new Setup("nothing-to-hand-over", secondExitsBeforeFirst)
       setup.first.expectHandOverToMe()
-      // "probably quickly restarted with same hostname:port", but second may have taken over from the old incarnation
-      setup.first.send(HandOverDone)
+      EventFilter
+        .info(start = "Ignoring HandOverDone", occurrences = 1)
+        .intercept {
+          setup.first.send(setup.first.nothingToHandOver)
+        }(thirdSys)
       setup.expectStillBecomingOldest()
-
-      setup.second.expectHandOverToMe()
-      // and retries
-      setup.second.expectHandOverToMe()
-      setup.first.expectNoHandOverToMe()
-      setup.second.handOver()
-      setup.expectOldest()
-    }
-
-    "ask the next previous oldest again when another incarnation confirms after hand-over in progress" in {
-      val setup = new Setup(
-        "restarted-in-progress",
-        List(oldestPreviousIncarnation(firstSys), oldest(thirdSys)),
-        alreadyRemoved = List(firstSys))
-      setup.second.send(TakeOverFromMe)
-      setup.second.expectHandOverToMe()
-      // stops the retries
-      setup.second.send(HandOverInProgress)
-      setup.first.send(HandOverDone)
-      setup.expectStillBecomingOldest()
+      // the one that has the singleton requests take over
+      setup.second.requestTakeOver()
       setup.second.expectHandOverToMe()
       setup.second.handOver()
-      setup.expectOldest()
-    }
-
-    "not take over when another incarnation, that isn't the first of previous oldest, confirms" in {
-      val setup = new Setup(
-        "restarted-not-head",
-        List(oldestPreviousIncarnation(firstSys), oldest(nonMemberSys), oldest(thirdSys)),
-        alreadyRemoved = List(firstSys))
-      setup.first.send(HandOverDone)
-      setup.expectStillBecomingOldest()
-      setup.second.handOver()
-      setup.expectOldest()
-    }
-
-    "take over, without waiting for the removal margin, when all previous oldest are other incarnations" in {
-      val setup = new Setup(
-        "restarted-all",
-        List(oldestPreviousIncarnation(secondSys), oldestPreviousIncarnation(firstSys), oldest(thirdSys)),
-        alreadyRemoved = List(firstSys, secondSys))
-      setup.first.expectHandOverToMe()
-      setup.first.send(HandOverDone)
-      setup.expectStillBecomingOldest()
-      setup.second.expectHandOverToMe()
-      setup.second.send(HandOverDone)
-      setup.expectOldest()
-    }
-
-    "take over when a previous oldest, that is not a member any more, confirms" in {
-      val setup =
-        new Setup("not-member", List(oldest(nonMemberSys), oldest(thirdSys)), alreadyRemoved = List(firstSys))
-      val nonMember = new Peer(nonMemberSys, "not-member")
-      nonMember.send(HandOverDone)
       setup.expectOldest()
     }
   }
@@ -481,7 +569,7 @@ class ClusterSingletonManagerTakeOverSpec extends AkkaSpec("""
 
     "request take over from the new oldest, when the next oldest is exiting too" in {
       val setup = new Setup("retarget-take-over", secondExitsBeforeFirst)
-      setup.second.send(TakeOverFromMe)
+      setup.second.requestTakeOver()
       setup.second.expectHandOverToMe()
       setup.second.handOver()
       setup.expectOldest()

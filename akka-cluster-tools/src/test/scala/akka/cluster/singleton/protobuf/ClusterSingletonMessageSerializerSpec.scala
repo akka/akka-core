@@ -24,10 +24,23 @@ class ClusterSingletonMessageSerializerSpec extends AkkaSpec {
   "ClusterSingletonMessages" must {
 
     "be serializable" in {
-      checkSerialization(HandOverDone)
+      checkSerialization(HandOverDone(handedOver = Some(true), uid = Some(-1234567890123L)))
+      checkSerialization(HandOverDone(handedOver = Some(false), uid = Some(1234567890123L)))
+      checkSerialization(HandOverDone(handedOver = None, uid = None))
       checkSerialization(HandOverInProgress)
       checkSerialization(HandOverToMe)
-      checkSerialization(TakeOverFromMe)
+      checkSerialization(TakeOverFromMe(uid = Some(-1234567890123L)))
+      checkSerialization(TakeOverFromMe(uid = None))
+    }
+
+    "deserialize HandOverDone from an earlier version, with an empty payload" in {
+      val done = HandOverDone(handedOver = Some(true), uid = Some(17L))
+      serializer.fromBinary(Array.empty[Byte], serializer.manifest(done)) should ===(HandOverDone(None, None))
+    }
+
+    "deserialize TakeOverFromMe from an earlier version, with an empty payload" in {
+      val takeOver = TakeOverFromMe(uid = Some(17L))
+      serializer.fromBinary(Array.empty[Byte], serializer.manifest(takeOver)) should ===(TakeOverFromMe(None))
     }
   }
 }

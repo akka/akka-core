@@ -220,8 +220,13 @@ object ClusterSingletonManager {
      * Confirmation by the previous oldest that the singleton
      * actor has been terminated and the hand-over process is
      * completed.
+     *
+     * `handedOver` is true when the sender has handed over the singleton, and false when it had nothing to hand over
+     * because it regards itself as younger. `uid` is the `longUid` of the sender's `UniqueAddress`. Both are `None`
+     * when received from a node of an earlier version, which sends an empty payload. Earlier versions ignore the
+     * payload.
      */
-    case object HandOverDone extends ClusterSingletonMessage
+    final case class HandOverDone(handedOver: Option[Boolean], uid: Option[Long]) extends ClusterSingletonMessage
 
     /**
      * Sent from from previous oldest to new oldest to
@@ -229,8 +234,11 @@ object ClusterSingletonManager {
      * Especially useful when new node joins and becomes
      * oldest immediately, without knowing who was previous
      * oldest.
+     *
+     * `uid` is the `longUid` of the sender's `UniqueAddress`. It's `None` when received from a node of an earlier
+     * version, which sends an empty payload. Earlier versions ignore the payload.
      */
-    case object TakeOverFromMe extends ClusterSingletonMessage with DeadLetterSuppression
+    final case class TakeOverFromMe(uid: Option[Long]) extends ClusterSingletonMessage with DeadLetterSuppression
 
     final case class HandOverRetry(count: Int)
     final case class TakeOverRetry(count: Int)
@@ -540,6 +548,8 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
     (handOverRetries, takeOverRetries)
   }
 
+  private val takeOverFromMe = TakeOverFromMe(uid = Some(cluster.selfUniqueAddress.longUid))
+
   // started when self member is Up
   var oldestChangedBuffer: ActorRef = _
   // Previous GetNext request delivered event and new GetNext is to be sent
@@ -756,7 +766,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
         // this node was probably quickly restarted with same hostname:port,
         // confirm that the old singleton instance has been stopped
         if (!preparingForFullShutdown) {
-          sender() ! HandOverDone
+          sender() ! HandOverDone(handedOver = Some(false), uid = Some(cluster.selfUniqueAddress.longUid))
         }
       }
 
@@ -771,12 +781,23 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       cancelTimer(HandOverRetryTimer)
       stay()
 
-    case Event(HandOverDone, BecomingOldestData(previousOldest)) =>
+    case Event(HandOverDone(handedOver, uid), BecomingOldestData(previousOldest)) =>
       // Any of the previous oldest may be the one handing over, see TakeOverFromMe
       val senderAddress = sender().path.address
       previousOldest.find(_.address == senderAddress) match {
-        case Some(node) if isReplacedByNewIncarnation(node) =>
+        case Some(node) if uid.exists(_ != node.longUid) =>
           previousOldestRestarted(node, previousOldest.filterNot(_ == node))
+        case Some(node) if uid.isEmpty && isReplacedByNewIncarnation(node) =>
+          // from an earlier version, which doesn't include the uid
+          previousOldestRestarted(node, previousOldest.filterNot(_ == node))
+        case Some(_) if handedOver.contains(false) =>
+          // The same incarnation regards itself as younger, so it didn't hand over, and the singleton may be running at
+          // another of the previous oldest. That will request this node to take over when it sees this node as oldest.
+          logInfo(
+            "Ignoring HandOverDone in BecomingOldest from [{}], which had nothing to hand over. Previous oldest [{}]",
+            senderAddress,
+            previousOldest.map(_.address).mkString(", "))
+          stay()
         case Some(_) if selfExited =>
           // Don't start the singleton when exiting, but this node is now responsible for handing over to
           // the next oldest, which is given by the next OldestChanged.
@@ -835,11 +856,15 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       else
         stay().using(BecomingOldestData(previousOldest.filterNot(_ == m.uniqueAddress)))
 
-    case Event(TakeOverFromMe, BecomingOldestData(previousOldest)) =>
+    case Event(TakeOverFromMe(uid), BecomingOldestData(previousOldest)) =>
       val senderAddress = sender().path.address
-      // it would have been better to include the UniqueAddress in the TakeOverFromMe message,
-      // but can't change due to backwards compatibility
-      cluster.state.members.collectFirst { case m if m.address == senderAddress => m.uniqueAddress } match {
+      val senderUniqueAddressOption = uid match {
+        case Some(u) => Some(UniqueAddress(senderAddress, u))
+        case None    =>
+          // from an earlier version, which doesn't include the uid
+          cluster.state.members.collectFirst { case m if m.address == senderAddress => m.uniqueAddress }
+      }
+      senderUniqueAddressOption match {
         case None =>
           // from unknown node, ignore
           logInfo("Ignoring TakeOver request from unknown node in BecomingOldest from [{}].", senderAddress)
@@ -891,6 +916,8 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
   }
 
   /**
+   * For HandOverDone from an earlier version, which doesn't include the uid of the sender.
+   *
    * The previous oldest may have confirmed the hand-over before it was removed, so not being a member any more doesn't
    * mean that the confirmation is from a new incarnation. That is only known when the new incarnation is a member. It
    * replies when it's Up, and the leader doesn't move it to Up until this node has seen it as Joining, unless this node
@@ -1004,7 +1031,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       handleOldestChanged(singleton, oldestOption)
     case Event(HandOverToMe, AcquiringLeaseData(_, singleton)) =>
       gotoHandingOver(singleton, Some(sender()))
-    case Event(TakeOverFromMe, _) =>
+    case Event(_: TakeOverFromMe, _) =>
       // already oldest, so confirm and continue like that
       sender() ! HandOverToMe
       stay()
@@ -1053,7 +1080,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       case Some(a) =>
         // send TakeOver request in case the new oldest doesn't know previous oldest
         if (!preparingForFullShutdown) {
-          peer(a.address) ! TakeOverFromMe
+          peer(a.address) ! takeOverFromMe
           startSingleTimer(TakeOverRetryTimer, TakeOverRetry(1), handOverRetryInterval)
         }
         goto(WasOldest).using(WasOldestData(singleton, newOldestOption = Some(a)))
@@ -1079,7 +1106,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       handleOldestChanged(singleton, oldestOption)
     case Event(HandOverToMe, OldestData(singleton)) =>
       gotoHandingOver(singleton, Some(sender()))
-    case Event(TakeOverFromMe, _) =>
+    case Event(_: TakeOverFromMe, _) =>
       // already oldest, so confirm and continue like that
       sender() ! HandOverToMe
       stay()
@@ -1118,7 +1145,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
           tryAcquireLease()
       }
 
-    case Event(HandOverDone, _) =>
+    case Event(_: HandOverDone, _) =>
       // nothing to do
       stay()
   }
@@ -1137,7 +1164,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
           log.debug("Retry [{}], sending TakeOverFromMe to [{}]", count, newOldestOption.map(_.address))
 
         if (!preparingForFullShutdown) {
-          newOldestOption.foreach(node => peer(node.address) ! TakeOverFromMe)
+          newOldestOption.foreach(node => peer(node.address) ! takeOverFromMe)
           startSingleTimer(TakeOverRetryTimer, TakeOverRetry(count + 1), handOverRetryInterval)
         }
         stay()
@@ -1162,7 +1189,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
             oldestOption.map(_.address))
           getNextOldestChanged()
           if (!preparingForFullShutdown) {
-            oldestOption.foreach(node => peer(node.address) ! TakeOverFromMe)
+            oldestOption.foreach(node => peer(node.address) ! takeOverFromMe)
             val delay =
               if (oldestOption.isEmpty && selfExited && isOnlyMember) Duration.Zero else handOverRetryInterval
             startSingleTimer(TakeOverRetryTimer, TakeOverRetry(1), delay)
@@ -1255,7 +1282,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       "Singleton terminated, hand-over done [{} -> {}]",
       cluster.selfAddress,
       newOldest)
-    handOverTo.foreach { _ ! HandOverDone }
+    handOverTo.foreach { _ ! HandOverDone(handedOver = Some(true), uid = Some(cluster.selfUniqueAddress.longUid)) }
     memberExitingProgress.trySuccess(Done)
     if (removed.contains(cluster.selfUniqueAddress)) {
       logInfo("Self removed, stopping ClusterSingletonManager")
@@ -1325,7 +1352,7 @@ class ClusterSingletonManager(singletonProps: Props, terminationMessage: Any, se
       if (!selfExited) logInfo("Member removed [{}]", m.address)
       addRemoved(m.uniqueAddress)
       stay()
-    case Event(TakeOverFromMe, _) =>
+    case Event(_: TakeOverFromMe, _) =>
       log.debug("Ignoring TakeOver request in [{}] from [{}].", stateName, sender().path.address)
       stay()
     case Event(OldestChanged(oldestOption), _) =>
