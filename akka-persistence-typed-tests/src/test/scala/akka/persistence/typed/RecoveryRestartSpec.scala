@@ -17,7 +17,10 @@ import com.typesafe.config.ConfigFactory
 import org.scalatest.wordspec.AnyWordSpecLike
 
 import akka.Done
+import akka.actor.DeadLetter
 import akka.actor.ExtendedActorSystem
+import akka.actor.UnhandledMessage
+import akka.actor.testkit.typed.scaladsl.FishingOutcomes
 import akka.actor.testkit.typed.scaladsl.LogCapturing
 import akka.actor.testkit.typed.scaladsl.ManualTime
 import akka.actor.testkit.typed.scaladsl.ScalaTestWithActorTestKit
@@ -45,6 +48,7 @@ import akka.persistence.testkit.state.javadsl.{
   PersistenceTestKitDurableStateStore => JPersistenceTestKitDurableStateStore
 }
 import akka.persistence.testkit.state.scaladsl.PersistenceTestKitDurableStateStore
+import akka.persistence.typed.internal.InternalProtocol.RecoveryTickEvent
 import akka.persistence.typed.scaladsl.Effect
 import akka.persistence.typed.scaladsl.EventSourcedBehavior
 import akka.persistence.typed.state.scaladsl.{ Effect => DurableStateEffect }
@@ -238,6 +242,24 @@ class RecoveryRestartSpec
   private def awaitCalls(call: String, persistenceId: PersistenceId, n: Int): Unit =
     createTestProbe[Any]().awaitAssert(PluginCalls.count(call, persistenceId) shouldBe n)
 
+  private case object Marker
+
+  // The marker is published after the unhandled messages and dead letters that have been published before.
+  private def expectNoRecoveryTick(probe: TestProbe[Any], entity: ActorRef[_]): Unit = {
+    val recipient = entity.toClassic
+    system.toClassic.eventStream.publish(UnhandledMessage(Marker, probe.ref.toClassic, probe.ref.toClassic))
+    probe.fishForMessage(3.seconds) {
+      case UnhandledMessage(Marker, _, _) =>
+        FishingOutcomes.complete
+      case UnhandledMessage(tick: RecoveryTickEvent, _, `recipient`) =>
+        FishingOutcomes.fail(s"Unexpected unhandled $tick")
+      case DeadLetter(tick: RecoveryTickEvent, _, `recipient`) =>
+        FishingOutcomes.fail(s"Unexpected dead letter $tick")
+      case _ =>
+        FishingOutcomes.continueAndIgnore
+    }
+  }
+
   private def ping(entity: ActorRef[Ping]): Unit = {
     val probe = createTestProbe[Done]()
     entity ! Ping(probe.ref)
@@ -304,6 +326,56 @@ class RecoveryRestartSpec
         testKit.stop(entity)
         expectFreePermits(2)
       }
+
+      s"not be failed by the recovery timer of an earlier incarnation, while ${phase.name}" in {
+        val pid = nextPid()
+        val blocked = PluginCalls.block(phase.call, pid)
+        val childProbe = createTestProbe[ActorRef[Done]]()
+        val entity = spawn(restartOnDeathPact(phase.kind.behavior(pid, childProbe.ref)))
+        val child = childProbe.receiveMessage()
+        awaitCalls(phase.call, pid, 1)
+        manualTime.timePasses(2500.millis)
+
+        child ! Done
+        childProbe.receiveMessage()
+        awaitCalls(phase.call, pid, 2)
+        // the recovery timeout of the first incarnation has passed, but not the one of the second
+        manualTime.timePasses(1.second)
+
+        blocked.success(Done)
+        ping(entity)
+        testKit.stop(entity)
+      }
+    }
+
+    "not receive recovery ticks after a restart" in {
+      val ticksProbe = createTestProbe[Any]()
+      system.toClassic.eventStream.subscribe(ticksProbe.ref.toClassic, classOf[UnhandledMessage])
+      system.toClassic.eventStream.subscribe(ticksProbe.ref.toClassic, classOf[DeadLetter])
+
+      val pid = nextPid()
+      val blocked = PluginCalls.block(PluginCalls.ReadHighestSequenceNr, pid)
+      val childProbe = createTestProbe[ActorRef[Done]]()
+      val entity = spawn(restartOnDeathPact(eventSourced(pid, childProbe.ref)))
+      val child = childProbe.receiveMessage()
+      awaitCalls(PluginCalls.ReadHighestSequenceNr, pid, 1)
+
+      child ! Done
+      childProbe.receiveMessage()
+      awaitCalls(PluginCalls.ReadHighestSequenceNr, pid, 2)
+      blocked.success(Done)
+      ping(entity)
+
+      manualTime.timePasses(10.seconds)
+      // the entity has handled the messages that the timers sent
+      ping(entity)
+      expectNoRecoveryTick(ticksProbe, entity)
+
+      testKit.stop(entity)
+      manualTime.timePasses(10.seconds)
+      expectNoRecoveryTick(ticksProbe, entity)
+
+      system.toClassic.eventStream.unsubscribe(ticksProbe.ref.toClassic)
     }
   }
 }
