@@ -194,18 +194,22 @@ private[akka] object Running {
             }
           }
           // needs to be outside of the restart source so that it actually cancels when terminating the replica
+          // Parallelism 1: the entity can drop an event, for example when its stash is full. A later event of the
+          // replica must then not be persisted, because the dropped event would count as seen and be lost. The ask
+          // times out instead, the stream fails, and the entity reads from the dropped event when it starts again.
           .via(ActorFlow
-            .ask[EventEnvelope, ReplicatedEventEnvelope[E], ReplicatedEventAck.type](ref) { (eventEnvelope, replyTo) =>
-              val replicatedEventMetadata = eventEnvelope.metadata[internal.ReplicatedEventMetadata].get
+            .ask[EventEnvelope, ReplicatedEventEnvelope[E], ReplicatedEventAck.type](parallelism = 1)(ref) {
+              (eventEnvelope, replyTo) =>
+                val replicatedEventMetadata = eventEnvelope.metadata[internal.ReplicatedEventMetadata].get
 
-              val re =
-                ReplicatedEvent[E](
-                  eventEnvelope.event.asInstanceOf[E],
-                  eventEnvelope.internalEventMetadata,
-                  replicatedEventMetadata.originReplica,
-                  replicatedEventMetadata.originSequenceNr,
-                  replicatedEventMetadata.version)
-              ReplicatedEventEnvelope(re, replyTo)
+                val re =
+                  ReplicatedEvent[E](
+                    eventEnvelope.event.asInstanceOf[E],
+                    eventEnvelope.internalEventMetadata,
+                    replicatedEventMetadata.originReplica,
+                    replicatedEventMetadata.originSequenceNr,
+                    replicatedEventMetadata.version)
+                ReplicatedEventEnvelope(re, replyTo)
             }
             .recoverWithRetries(1, {
               // not a failure, the replica is stopping, complete the stream

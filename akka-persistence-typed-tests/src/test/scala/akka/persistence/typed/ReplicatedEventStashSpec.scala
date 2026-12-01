@@ -250,7 +250,7 @@ class ReplicatedEventStashSpec
       saving.done.success(())
       probe.receiveMessages(2)
 
-      // the replication stream sends b2 without waiting for the acknowledgement of b1
+      // the next event of B
       send(actor, streamEvent(DCB, 2L, "b2", ackProbe.ref))
       actor ! Get(stateProbe.ref)
       stateProbe.receiveMessage()
