@@ -1309,8 +1309,11 @@ private[akka] object Running {
         stashInternal(get)
       case get: GetVersion =>
         stashInternal(get)
-      case _ =>
-        Behaviors.unhandled
+      case RecoveryTickEvent(_)                  => Behaviors.unhandled
+      case RecoveryPermitGranted                 => Behaviors.unhandled
+      case ContinueUnstash                       => Behaviors.unhandled
+      case _: AsyncEffectCompleted[_, _, _]      => Behaviors.unhandled
+      case _: AsyncReplicationInterceptCompleted => Behaviors.unhandled
     }
 
     override def onSignal: PartialFunction[Signal, Behavior[InternalProtocol]] = {
@@ -1370,8 +1373,10 @@ private[akka] object Running {
         stashInternal(get)
       case get: GetVersion =>
         stashInternal(get)
-      case _ =>
-        Behaviors.unhandled
+      case RecoveryTickEvent(_)                  => Behaviors.unhandled
+      case RecoveryPermitGranted                 => Behaviors.unhandled
+      case _: AsyncEffectCompleted[_, _, _]      => Behaviors.unhandled
+      case _: AsyncReplicationInterceptCompleted => Behaviors.unhandled
     }
 
     override def onSignal: PartialFunction[Signal, Behavior[InternalProtocol]] = {
