@@ -6,6 +6,7 @@ package akka.stream.scaladsl
 
 import scala.concurrent.duration._
 import scala.util.control.NoStackTrace
+import scala.util.control.NonFatal
 
 import akka.NotUsed
 import akka.event.Logging
@@ -13,6 +14,7 @@ import akka.pattern.RetrySupport
 import akka.stream._
 import akka.stream.Attributes.Attribute
 import akka.stream.Attributes.LogLevels
+import akka.stream.SubscriptionWithCancelException.NonFailureCancellation
 import akka.stream.impl.fusing.GraphStages.SimpleLinearGraphStage
 import akka.stream.scaladsl.RestartWithBackoffFlow.Delay
 import akka.stream.stage._
@@ -191,7 +193,7 @@ private abstract class RestartWithBackoffLogic[S <: Shape](
         if (finishing || maxRestartsReached() || !settings.restartOn(ex)) {
           fail(out, ex)
         } else {
-          logIt(s"Restarting stream due to failure [${restartCount + 1}]: $ex", OptionVal.Some(ex))
+          logFailure(ex)
           scheduleRestartTimer()
         }
       }
@@ -211,6 +213,40 @@ private abstract class RestartWithBackoffLogic[S <: Shape](
     val level =
       if (restartCount >= logSettings.criticalLogLevelAfter) logSettings.criticalLogLevel else logSettings.logLevel
     if (level >= minLogLevel || level == Logging.OffLevel) level else minLogLevel
+  }
+
+  private def logFailureDefault(ex: Throwable): Unit =
+    logIt(s"Restarting stream due to failure [${restartCount + 1}]: $ex", OptionVal.Some(ex))
+
+  /**
+   * @param loggedByDefault false for failures that arrive as a cancellation of the wrapped part, which the
+   *                        default logging does not log
+   */
+  private def logFailure(ex: Throwable, loggedByDefault: Boolean = true): Unit = {
+    logSettings.failureLogging match {
+      case OptionVal.Some(callback) =>
+        val defaultLevel =
+          if (loggedByDefault && loggingEnabled) logLevel(Logging.ErrorLevel) else Logging.OffLevel
+        val defaultVerbose = defaultLevel match {
+          case Logging.ErrorLevel   => logFullStackTrace
+          case Logging.WarningLevel => logFullStackTrace && !ex.isInstanceOf[NoStackTrace]
+          case _                    => false
+        }
+        try callback.accept(
+          new RestartSettings.RestartFailureImpl(
+            ex,
+            restartCount + 1,
+            defaultLevel,
+            defaultVerbose,
+            log,
+            () => if (loggedByDefault) logFailureDefault(ex)))
+        catch {
+          case NonFatal(e) =>
+            if (e ne ex) e.addSuppressed(ex)
+            throw e
+        }
+      case _ => if (loggedByDefault) logFailureDefault(ex)
+    }
   }
 
   private def logFullStackTrace: Boolean = logSettings.verboseLogsAfter.forall(_ <= restartCount)
@@ -269,6 +305,7 @@ private abstract class RestartWithBackoffLogic[S <: Shape](
         if (finishing || maxRestartsReached() || onlyOnFailures || !settings.restartOn(cause)) {
           cancel(in, cause)
         } else {
+          if (!cause.isInstanceOf[NonFailureCancellation]) logFailure(cause, loggedByDefault = false)
           scheduleRestartTimer()
         }
       }
