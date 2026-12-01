@@ -334,7 +334,7 @@ private[akka] object Running {
                 waitAsyncReplicationIntercept(
                   state,
                   asyncInterceptResult,
-                  () => handleExternalReplicatedEventPersist(replication, envelope.event, None))
+                  _.handleExternalReplicatedEventPersist(replication, envelope.event, None))
             }
 
           case None =>
@@ -382,18 +382,18 @@ private[akka] object Running {
                   asyncInterceptResult.value match {
                     case Some(Success(_)) =>
                       // optimization for quick successful interceptors
-                      onPublishedEvent(state, replication, replicatedEventMetaData, event)
+                      onPublishedEvent(replication, replicatedEventMetaData, event)
                     case _ =>
                       // failed or not ready
                       waitAsyncReplicationIntercept(
                         state,
                         asyncInterceptResult,
-                        () => onPublishedEvent(state, replication, replicatedEventMetaData, event))
+                        _.onPublishedEvent(replication, replicatedEventMetaData, event))
 
                   }
 
                 case None =>
-                  onPublishedEvent(state, replication, replicatedEventMetaData, event)
+                  onPublishedEvent(replication, replicatedEventMetaData, event)
               }
 
           }
@@ -401,7 +401,6 @@ private[akka] object Running {
     }
 
     private def onPublishedEvent(
-        state: Running.RunningState[S],
         replication: ReplicationSetup,
         replicatedMetadata: ReplicatedPublishedEventMetaData,
         event: PublishedEventImpl): Behavior[InternalProtocol] = {
@@ -826,7 +825,10 @@ private[akka] object Running {
     private def tryUnstashOne(behavior: Behavior[InternalProtocol]): Behavior[InternalProtocol] = {
       if (isStashEmpty) {
         recursiveUnstashOne = 0
-        behavior
+        // Also stops after a message that does not run applySideEffects, such as an ignored replicated event.
+        // isStashEmpty matches the check there, since unstash-all only runs while the user stash has messages.
+        if (state.receivedPoisonPill) Behaviors.stopped
+        else behavior
       } else {
         recursiveUnstashOne += 1
         if (recursiveUnstashOne >= MaxRecursiveUnstash && behavior.isInstanceOf[HandlingCommands]) {
@@ -1178,16 +1180,20 @@ private[akka] object Running {
   def waitAsyncReplicationIntercept(
       state: RunningState[S],
       interceptResult: Future[Done],
-      nextBehaviorF: () => Behavior[InternalProtocol]): Behavior[InternalProtocol] = {
+      next: HandlingCommands => Behavior[InternalProtocol]): Behavior[InternalProtocol] = {
     setup.setMdcPhase(PersistenceMdc.AsyncReplicationIntercept)
     recursiveUnstashOne = 0
+    val waiting = new WaitingAsyncReplicationIntercept(state)
     setup.context.pipeToSelf(interceptResult) {
-      case Success(_) => AsyncReplicationInterceptCompleted(nextBehaviorF)
+      case Success(_) =>
+        // the state of the wait knows if PoisonPill was received
+        AsyncReplicationInterceptCompleted(() => next(new HandlingCommands(waiting.state)))
       case Failure(exc) =>
         setup.internalLogger.debug(s"Async replication intercept failed: $exc")
-        throw exc
+        // throw when the message is handled, an exception from this function would be ignored
+        AsyncReplicationInterceptCompleted(() => throw exc)
     }
-    new WaitingAsyncReplicationIntercept(state)
+    waiting
   }
 
   /** INTERNAL API */
