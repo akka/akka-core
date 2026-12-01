@@ -69,7 +69,7 @@ private[akka] class Recovering[C, S](
   import Recovering.RecoveryState
 
   onRecoveryStart(setup.context)
-  internalGet(setup.context)
+  internalGet()
 
   override def onMessage(msg: InternalProtocol): Behavior[InternalProtocol] = {
     msg match {

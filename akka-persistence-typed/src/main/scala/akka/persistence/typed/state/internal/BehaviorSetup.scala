@@ -4,6 +4,8 @@
 
 package akka.persistence.typed.state.internal
 
+import scala.concurrent.Future
+import scala.util.Try
 import scala.util.control.NonFatal
 
 import org.slf4j.Logger
@@ -25,6 +27,17 @@ import akka.persistence.typed.state.scaladsl.ChangeEventHandler
 import akka.persistence.typed.state.scaladsl.DurableStateBehavior
 import akka.persistence.typed.telemetry.DurableStateBehaviorInstrumentation
 import akka.util.OptionVal
+
+/**
+ * INTERNAL API
+ */
+@InternalApi private[akka] object BehaviorSetup {
+
+  /**
+   * Result of a future that the incarnation of `setup` started, see [[BehaviorSetup#pipeToSelf]].
+   */
+  final case class FutureResult(setup: BehaviorSetup[_, _], msg: InternalProtocol)
+}
 
 /**
  * INTERNAL API: Carry state for the `DurableStateBehavior` implementation behaviors.
@@ -73,6 +86,15 @@ private[akka] final class BehaviorSetup[C, S](
     mdcPhase = phaseName
     this
   }
+
+  /**
+   * Use this instead of `context.pipeToSelf`. The message is ignored if the entity is restarted before the future is
+   * completed.
+   */
+  def pipeToSelf[T](future: Future[T])(mapResult: Try[T] => InternalProtocol): Unit =
+    context
+      .asInstanceOf[ActorContext[Any]]
+      .pipeToSelf(future)(result => BehaviorSetup.FutureResult(this, mapResult(result)))
 
   private var recoveryTimer: OptionVal[Cancellable] = OptionVal.None
 

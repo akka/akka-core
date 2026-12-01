@@ -122,12 +122,16 @@ private[akka] final case class DurableStateBehaviorImpl[Command, State](
                 ctx: typed.TypedActorContext[Any],
                 msg: Any,
                 target: ReceiveTarget[InternalProtocol]): Behavior[InternalProtocol] = {
-              val innerMsg = msg match {
-                case RecoveryPermitter.RecoveryPermitGranted => InternalProtocol.RecoveryPermitGranted
-                case internal: InternalProtocol              => internal // such as RecoveryTimeout
-                case cmd                                     => InternalProtocol.IncomingCommand(cmd.asInstanceOf[Command])
+              msg match {
+                case RecoveryPermitter.RecoveryPermitGranted =>
+                  target(ctx, InternalProtocol.RecoveryPermitGranted)
+                case BehaviorSetup.FutureResult(setup, internal) =>
+                  // ignore the result of a future that was started before a restart
+                  if (setup eq durableStateSetup) target(ctx, internal)
+                  else Behaviors.unhandled
+                case internal: InternalProtocol => target(ctx, internal) // such as RecoveryTimeout
+                case cmd                        => target(ctx, InternalProtocol.IncomingCommand(cmd.asInstanceOf[Command]))
               }
-              target(ctx, innerMsg)
             }
 
             override def aroundSignal(

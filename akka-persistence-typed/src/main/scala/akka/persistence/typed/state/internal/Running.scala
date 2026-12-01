@@ -157,7 +157,7 @@ private[akka] object Running {
         case Some(handler) => OptionVal.Some(handler.deleteHandler(state.state, cmd))
       }
 
-      val nextState = internalDelete(setup.context, cmd, state, changeEvent)
+      val nextState = internalDelete(cmd, state, changeEvent)
 
       (persistingState(nextState, state, sideEffects), false)
     }
