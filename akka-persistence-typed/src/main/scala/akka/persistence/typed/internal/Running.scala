@@ -100,7 +100,7 @@ import akka.util.Timeout
 @InternalApi
 private[akka] object Running {
 
-  private val MaxRecursiveUnstash = 100
+  private[akka] val MaxRecursiveUnstash = 100
 
   final case class RunningState[State](
       seqNr: Long,
@@ -195,18 +195,21 @@ private[akka] object Running {
             }
           }
           // needs to be outside of the restart source so that it actually cancels when terminating the replica
+          // Parallelism 1: if the entity drops an event, for example on stash overflow, no later event of the
+          // replica is persisted. Otherwise the dropped event would count as seen and be lost.
           .via(ActorFlow
-            .ask[EventEnvelope, ReplicatedEventEnvelope[E], ReplicatedEventAck.type](ref) { (eventEnvelope, replyTo) =>
-              val replicatedEventMetadata = eventEnvelope.metadata[internal.ReplicatedEventMetadata].get
+            .ask[EventEnvelope, ReplicatedEventEnvelope[E], ReplicatedEventAck.type](parallelism = 1)(ref) {
+              (eventEnvelope, replyTo) =>
+                val replicatedEventMetadata = eventEnvelope.metadata[internal.ReplicatedEventMetadata].get
 
-              val re =
-                ReplicatedEvent[E](
-                  eventEnvelope.event.asInstanceOf[E],
-                  eventEnvelope.internalEventMetadata,
-                  replicatedEventMetadata.originReplica,
-                  replicatedEventMetadata.originSequenceNr,
-                  replicatedEventMetadata.version)
-              ReplicatedEventEnvelope(re, replyTo)
+                val re =
+                  ReplicatedEvent[E](
+                    eventEnvelope.event.asInstanceOf[E],
+                    eventEnvelope.internalEventMetadata,
+                    replicatedEventMetadata.originReplica,
+                    replicatedEventMetadata.originSequenceNr,
+                    replicatedEventMetadata.version)
+                ReplicatedEventEnvelope(re, replyTo)
             }
             .recoverWithRetries(1, {
               // not a failure, the replica is stopping, complete the stream
@@ -291,7 +294,7 @@ private[akka] object Running {
     }
 
     def onMessage(msg: InternalProtocol): Behavior[InternalProtocol] = msg match {
-      case IncomingCommand(c: C @unchecked)          => onCommand(state, c)
+      case cmd: IncomingCommand[C @unchecked]        => onCommand(state, cmd.c)
       case re: ReplicatedEventEnvelope[E @unchecked] => onReplicatedEvent(state, re, setup.replication.get)
       case pe: PublishedEventImpl                    => onPublishedEvent(state, pe)
       case JournalResponse(r)                        => onDeleteEventsJournalResponse(r, state.state)
@@ -299,7 +302,11 @@ private[akka] object Running {
       case get: GetState[S @unchecked]               => onGetState(get)
       case get: GetSeenSequenceNr                    => onGetSeenSequenceNr(get)
       case get: GetVersion                           => onGetVersion(get)
-      case _                                         => Behaviors.unhandled
+      case RecoveryTickEvent(_)                      => Behaviors.unhandled
+      case RecoveryPermitGranted                     => Behaviors.unhandled
+      case ContinueUnstash                           => Behaviors.unhandled
+      case _: AsyncEffectCompleted[_, _, _]          => Behaviors.unhandled
+      case _: AsyncReplicationInterceptCompleted     => Behaviors.unhandled
     }
 
     override def onSignal: PartialFunction[Signal, Behavior[InternalProtocol]] = {
@@ -499,12 +506,12 @@ private[akka] object Running {
 
     def onGetSeenSequenceNr(get: GetSeenSequenceNr): Behavior[InternalProtocol] = {
       get.replyTo ! state.seenPerReplica.getOrElse(get.replica, 0L)
-      this
+      tryUnstashOne(this)
     }
 
     def onGetVersion(get: GetVersion): Behavior[InternalProtocol] = {
       get.replyTo ! state.version
-      this
+      tryUnstashOne(this)
     }
 
     private def handleExternalReplicatedEventPersist(
@@ -875,6 +882,13 @@ private[akka] object Running {
 
   // ===============================================
 
+  // All states except HandlingCommands use this for an event from the replication stream and for a published event.
+  // The event is stashed, or discarded after PoisonPill. HandlingCommands acknowledges a stream event, or replies to a
+  // published event, when it handles the event after unstash.
+  private def stashReplicatedEvent(state: RunningState[S], event: InternalProtocol): Behavior[InternalProtocol] =
+    if (state.receivedPoisonPill) Behaviors.unhandled
+    else stashInternal(event)
+
   def persistingEvents(
       state: RunningState[S],
       visibleState: RunningState[S], // previous state until write success
@@ -915,8 +929,8 @@ private[akka] object Running {
       msg match {
         case JournalResponse(r)                        => onJournalResponse(r)
         case in: IncomingCommand[C @unchecked]         => onCommand(in)
-        case re: ReplicatedEventEnvelope[E @unchecked] => onReplicatedEvent(re)
-        case pe: PublishedEventImpl                    => onPublishedEvent(pe)
+        case re: ReplicatedEventEnvelope[E @unchecked] => stashReplicatedEvent(state, re)
+        case pe: PublishedEventImpl                    => stashReplicatedEvent(state, pe)
         case get: GetState[S @unchecked]               => stashInternal(get)
         case getSeqNr: GetSeenSequenceNr               => onGetSeenSequenceNr(getSeqNr)
         case getVersion: GetVersion                    => onGetVersion(getVersion)
@@ -947,22 +961,6 @@ private[akka] object Running {
     def onGetVersion(get: GetVersion): Behavior[InternalProtocol] = {
       get.replyTo ! state.version
       this
-    }
-
-    def onReplicatedEvent(event: InternalProtocol.ReplicatedEventEnvelope[E]): Behavior[InternalProtocol] = {
-      if (state.receivedPoisonPill) {
-        Behaviors.unhandled
-      } else {
-        stashInternal(event)
-      }
-    }
-
-    def onPublishedEvent(event: PublishedEventImpl): Behavior[InternalProtocol] = {
-      if (state.receivedPoisonPill) {
-        Behaviors.unhandled
-      } else {
-        stashInternal(event)
-      }
     }
 
     final def onJournalResponse(response: Response): Behavior[InternalProtocol] = {
@@ -1124,14 +1122,17 @@ private[akka] object Running {
         case completed: AsyncEffectCompleted[C @unchecked, E @unchecked, S @unchecked] =>
           onAsyncEffectCompleted(completed.cmd, completed.effect)
         case in: IncomingCommand[C @unchecked]         => onCommand(in)
-        case re: ReplicatedEventEnvelope[E @unchecked] => onReplicatedEvent(re)
-        case pe: PublishedEventImpl                    => onPublishedEvent(pe)
+        case re: ReplicatedEventEnvelope[E @unchecked] => stashReplicatedEvent(state, re)
+        case pe: PublishedEventImpl                    => stashReplicatedEvent(state, pe)
         case JournalResponse(r)                        => onDeleteEventsJournalResponse(r, state.state)
         case SnapshotterResponse(r)                    => onDeleteSnapshotResponse(r, state.state)
         case get: GetState[S @unchecked]               => stashInternal(get)
         case getSeqNr: GetSeenSequenceNr               => onGetSeenSequenceNr(getSeqNr)
         case getVersion: GetVersion                    => onGetVersion(getVersion)
-        case _                                         => Behaviors.unhandled
+        case RecoveryTickEvent(_)                      => Behaviors.unhandled
+        case RecoveryPermitGranted                     => Behaviors.unhandled
+        case ContinueUnstash                           => Behaviors.unhandled
+        case _: AsyncReplicationInterceptCompleted     => Behaviors.unhandled
       }
     }
 
@@ -1158,22 +1159,6 @@ private[akka] object Running {
     def onGetVersion(get: GetVersion): Behavior[InternalProtocol] = {
       get.replyTo ! state.version
       this
-    }
-
-    def onReplicatedEvent(event: InternalProtocol.ReplicatedEventEnvelope[E]): Behavior[InternalProtocol] = {
-      if (state.receivedPoisonPill) {
-        Behaviors.unhandled
-      } else {
-        stashInternal(event)
-      }
-    }
-
-    def onPublishedEvent(event: PublishedEventImpl): Behavior[InternalProtocol] = {
-      if (state.receivedPoisonPill) {
-        Behaviors.unhandled
-      } else {
-        stashInternal(event)
-      }
     }
 
     override def onSignal: PartialFunction[Signal, Behavior[InternalProtocol]] = {
@@ -1226,14 +1211,17 @@ private[akka] object Running {
       msg match {
         case AsyncReplicationInterceptCompleted(nextBehaviorF) => nextBehaviorF()
         case in: IncomingCommand[C @unchecked]                 => onCommand(in)
-        case re: ReplicatedEventEnvelope[E @unchecked]         => onReplicatedEvent(re)
-        case pe: PublishedEventImpl                            => onPublishedEvent(pe)
+        case re: ReplicatedEventEnvelope[E @unchecked]         => stashReplicatedEvent(state, re)
+        case pe: PublishedEventImpl                            => stashReplicatedEvent(state, pe)
         case JournalResponse(r)                                => onDeleteEventsJournalResponse(r, state.state)
         case SnapshotterResponse(r)                            => onDeleteSnapshotResponse(r, state.state)
         case get: GetState[S @unchecked]                       => stashInternal(get)
         case getSeqNr: GetSeenSequenceNr                       => onGetSeenSequenceNr(getSeqNr)
         case getVersion: GetVersion                            => onGetVersion(getVersion)
-        case _                                                 => Behaviors.unhandled
+        case RecoveryTickEvent(_)                              => Behaviors.unhandled
+        case RecoveryPermitGranted                             => Behaviors.unhandled
+        case ContinueUnstash                                   => Behaviors.unhandled
+        case _: AsyncEffectCompleted[_, _, _]                  => Behaviors.unhandled
       }
     }
   }
@@ -1340,14 +1328,21 @@ private[akka] object Running {
           case _ =>
             onDeleteSnapshotResponse(response, state.state)
         }
+      case re: ReplicatedEventEnvelope[E @unchecked] =>
+        stashReplicatedEvent(state, re)
+      case pe: PublishedEventImpl =>
+        stashReplicatedEvent(state, pe)
       case get: GetState[S @unchecked] =>
         stashInternal(get)
       case get: GetSeenSequenceNr =>
         stashInternal(get)
       case get: GetVersion =>
         stashInternal(get)
-      case _ =>
-        Behaviors.unhandled
+      case RecoveryTickEvent(_)                  => Behaviors.unhandled
+      case RecoveryPermitGranted                 => Behaviors.unhandled
+      case ContinueUnstash                       => Behaviors.unhandled
+      case _: AsyncEffectCompleted[_, _, _]      => Behaviors.unhandled
+      case _: AsyncReplicationInterceptCompleted => Behaviors.unhandled
     }
 
     override def onSignal: PartialFunction[Signal, Behavior[InternalProtocol]] = {
@@ -1393,14 +1388,24 @@ private[akka] object Running {
         tryUnstashOne(new HandlingCommands(state))
       case cmd: IncomingCommand[C] @unchecked =>
         onCommand(cmd)
+      case JournalResponse(r) =>
+        onDeleteEventsJournalResponse(r, state.state)
+      case SnapshotterResponse(r) =>
+        onDeleteSnapshotResponse(r, state.state)
+      case re: ReplicatedEventEnvelope[E @unchecked] =>
+        stashReplicatedEvent(state, re)
+      case pe: PublishedEventImpl =>
+        stashReplicatedEvent(state, pe)
       case get: GetState[S @unchecked] =>
         stashInternal(get)
       case get: GetSeenSequenceNr =>
         stashInternal(get)
       case get: GetVersion =>
         stashInternal(get)
-      case _ =>
-        Behaviors.unhandled
+      case RecoveryTickEvent(_)                  => Behaviors.unhandled
+      case RecoveryPermitGranted                 => Behaviors.unhandled
+      case _: AsyncEffectCompleted[_, _, _]      => Behaviors.unhandled
+      case _: AsyncReplicationInterceptCompleted => Behaviors.unhandled
     }
 
     override def onSignal: PartialFunction[Signal, Behavior[InternalProtocol]] = {
