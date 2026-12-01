@@ -1356,6 +1356,10 @@ private[akka] object Running {
         tryUnstashOne(new HandlingCommands(state))
       case cmd: IncomingCommand[C] @unchecked =>
         onCommand(cmd)
+      case JournalResponse(r) =>
+        onDeleteEventsJournalResponse(r, state.state)
+      case SnapshotterResponse(r) =>
+        onDeleteSnapshotResponse(r, state.state)
       case re: ReplicatedEventEnvelope[E @unchecked] =>
         stashReplicatedEvent(state, re)
       case pe: PublishedEventImpl =>

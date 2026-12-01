@@ -21,6 +21,8 @@ import akka.actor.typed.Behavior
 import akka.actor.typed.internal.PoisonPill
 import akka.actor.typed.scaladsl.Behaviors
 import akka.actor.typed.scaladsl.adapter._
+import akka.persistence.DeleteMessagesSuccess
+import akka.persistence.DeleteSnapshotsSuccess
 import akka.persistence.SelectedSnapshot
 import akka.persistence.{ SnapshotMetadata => ClassicSnapshotMetadata }
 import akka.persistence.{ SnapshotSelectionCriteria => ClassicSnapshotSelectionCriteria }
@@ -29,6 +31,7 @@ import akka.persistence.testkit.PersistenceTestKitPlugin
 import akka.persistence.testkit.query.scaladsl.PersistenceTestKitReadJournal
 import akka.persistence.testkit.scaladsl.PersistenceTestKit
 import akka.persistence.typed.internal.EventSourcedBehaviorImpl
+import akka.persistence.typed.internal.InternalProtocol
 import akka.persistence.typed.internal.InternalProtocol.ReplicatedEventEnvelope
 import akka.persistence.typed.internal.PublishedEventImpl
 import akka.persistence.typed.internal.ReplicatedEvent
@@ -84,7 +87,14 @@ object ReplicatedEventStashSpec {
     // Sends the message to the entity, and persists nothing.
     final case class SendToSelf(msg: Any) extends Command
 
-    def apply(entityId: String, replicaId: ReplicaId, allReplicas: Set[ReplicaId]): Behavior[Command] =
+    // a test probe does not accept a signal as a message
+    final case class DeleteSignal(signal: EventSourcedSignal)
+
+    def apply(
+        entityId: String,
+        replicaId: ReplicaId,
+        allReplicas: Set[ReplicaId],
+        deleteSignals: Option[ActorRef[DeleteSignal]] = None): Behavior[Command] =
       Behaviors.setup { ctx =>
         ReplicatedEventSourcing.commonJournalConfig(
           ReplicationId(EntityType, entityId, replicaId),
@@ -107,7 +117,10 @@ object ReplicatedEventStashSpec {
                   ctx.self.unsafeUpcast[Any] ! msg
                   Effect.none
               },
-            (state, event) => state + event).snapshotWhen((_, event, _) => event.startsWith("snap"))
+            (state, event) => state + event).snapshotWhen((_, event, _) => event.startsWith("snap")).receiveSignal {
+            case (_, signal: DeleteEventsCompleted)    => deleteSignals.foreach(_ ! DeleteSignal(signal))
+            case (_, signal: DeleteSnapshotsCompleted) => deleteSignals.foreach(_ ! DeleteSignal(signal))
+          }
         }
       }
   }
@@ -411,6 +424,37 @@ class ReplicatedEventStashSpec
           persisted(id) shouldBe Seq("first", "x1")
         }
     }
+
+    // As in the long stash test. The response is in the mailbox before the message that continues the unstash.
+    // A real response arrives there when a delete of retention completes during a long unstash.
+    Seq[(String, InternalProtocol, EventSourcedSignal)](
+      ("events", InternalProtocol.JournalResponse(DeleteMessagesSuccess(1L)), DeleteEventsCompleted(1L)),
+      (
+        "snapshots",
+        InternalProtocol.SnapshotterResponse(
+          DeleteSnapshotsSuccess(ClassicSnapshotSelectionCriteria(maxSequenceNr = 1L))),
+        DeleteSnapshotsCompleted(DeletionTarget.Criteria(SnapshotSelectionCriteria.latest.withMaxSequenceNr(1L)))))
+      .foreach {
+        case (kind, response, signal) =>
+          s"handle the response to a delete of $kind while a long stash is unstashed" in {
+            val id = nextEntityId()
+            val probe = createTestProbe[Any]()
+            val getProbe = createTestProbe[Set[String]]()
+            val signalProbe = createTestProbe[DeleteSignal]()
+            val actor = spawn(StashBehavior(id, DCA, AllReplicas, Some(signalProbe.ref)))
+
+            val when = Promise[Done]()
+            actor ! AddWhen("first", when.future, probe.ref)
+            actor ! SendToSelf(response)
+            (1 to Running.MaxRecursiveUnstash + 50).foreach(_ => actor ! Get(getProbe.ref))
+            actor ! Add("x1", probe.ref)
+            when.success(Done)
+
+            signalProbe.expectMessage(DeleteSignal(signal))
+            probe.receiveMessages(2) shouldBe Seq(Done, Done)
+            persisted(id) shouldBe Seq("first", "x1")
+          }
+      }
   }
 
 }
