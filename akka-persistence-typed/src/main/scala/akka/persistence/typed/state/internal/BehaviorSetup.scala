@@ -88,8 +88,7 @@ private[akka] final class BehaviorSetup[C, S](
   }
 
   /**
-   * Use this instead of `context.pipeToSelf`. The message is ignored if the entity is restarted before the future is
-   * completed.
+   * Use this instead of `context.pipeToSelf`. The result is ignored when it arrives after a restart of the entity.
    */
   def pipeToSelf[T](future: Future[T])(mapResult: Try[T] => InternalProtocol): Unit =
     context
