@@ -193,8 +193,8 @@ class EventSourcedRestartDuringUnstashSpec
       val probe = createTestProbe[Any]()
       val strategy = SupervisorStrategy.restartWithBackoff(200.millis, 200.millis, 0.0)
       restartDuringUnstash(persistenceId, probe, strategy) { (actor, permit) =>
-        // The supervisor stashes the messages during the backoff, and the ContinueUnstash ahead of them. It
-        // delivers them to the new incarnation.
+        // The ContinueUnstash is in the mailbox when the backoff starts. The supervisor stashes it and delivers it to
+        // the new incarnation. Get(0) comes after it, from that stash or from the mailbox.
         actor ! Get(0, probe.ref)
         barrier(actor, persistenceId, probe)
         permit.release()
