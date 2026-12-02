@@ -1619,6 +1619,9 @@ final class Replicator(settings: ReplicatorSettings) extends Actor with ActorLog
 
     def deltaOrPlaceholder(d: DeltaReplicatedData): Option[ReplicatedDelta] = {
       d.delta match {
+        case Some(s: ReplicatedDeltaSize) if s.deltaSize >= settings.maxDeltaSize =>
+          // discard too large deltas, also when a single update produced it, full state is used instead
+          Some(NoDeltaPlaceholder)
         case s @ Some(_) => s
         case None        => Some(NoDeltaPlaceholder)
       }

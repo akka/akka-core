@@ -187,6 +187,19 @@ class DeltaPropagationSelectorSpec extends AnyWordSpec with Matchers with TypeCh
       selector.collectPropagations() should ===(Map(nodes(0) -> expected))
     }
 
+    "discard too large delta from a single update" in {
+      val selector = new TestSelector(selfUniqueAddress, nodes.take(3)) {
+        override def nodesSliceSize(allNodesSize: Int): Int = 1
+      }
+      val data = (1 to 20).foldLeft(ORSet.empty[String]) { (acc, n) =>
+        acc.add(selfUniqueAddress, n.toString)
+      }
+      selector.update("A", data.delta.get)
+      val expected =
+        DeltaPropagation(selfUniqueAddress, false, Map("A" -> Delta(DataEnvelope(NoDeltaPlaceholder), 1L, 1L)))
+      selector.collectPropagations() should ===(Map(nodes(0) -> expected))
+    }
+
     "calculate right slice size" in {
       val selector = new TestSelector(selfUniqueAddress, nodes)
       selector.nodesSliceSize(0) should ===(0)

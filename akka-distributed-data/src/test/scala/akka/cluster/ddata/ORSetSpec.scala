@@ -486,6 +486,24 @@ class ORSetSpec extends AnyWordSpec with Matchers {
       s32.elements should ===(Set("a", "c", "d"))
     }
 
+    "include number of added elements in deltaSize" in {
+      def deltaSize(s: ORSet[String]): Int = s.delta.get.asInstanceOf[ReplicatedDeltaSize].deltaSize
+
+      val s1 = (1 to 20).foldLeft(ORSet.empty[String]) { (acc, n) =>
+        acc.add(node1, n.toString)
+      }
+      // merged into one AddDeltaOp
+      s1.delta.get shouldBe a[ORSet.AddDeltaOp[_]]
+      deltaSize(s1) should ===(20)
+
+      val s2 = s1.remove(node1, "1").add(node1, "a").add(node1, "b")
+      // AddDeltaOp(20), RemoveDeltaOp, AddDeltaOp(2)
+      deltaSize(s2) should ===(23)
+
+      deltaSize(s2.resetDelta.remove(node1, "2")) should ===(1)
+      deltaSize(s2.resetDelta.clear()) should ===(1)
+    }
+
   }
 
   "ORSet unit test" must {

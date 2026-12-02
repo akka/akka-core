@@ -108,7 +108,7 @@ private[akka] trait DeltaPropagationSelector {
               val cacheKey = (key, fromSeqNr, toSeqNr)
               val deltaGroup = cache.get(cacheKey) match {
                 case None =>
-                  val group = deltaEntriesAfterJ.valuesIterator.reduceLeft { (d1, d2) =>
+                  val reduced = deltaEntriesAfterJ.valuesIterator.reduceLeft { (d1, d2) =>
                     val merged = d2 match {
                       case NoDeltaPlaceholder => NoDeltaPlaceholder
                       case _                  =>
@@ -121,6 +121,12 @@ private[akka] trait DeltaPropagationSelector {
                         NoDeltaPlaceholder
                       case _ => merged
                     }
+                  }
+                  // also check the size when there is only one entry, since reduceLeft doesn't apply
+                  // the function then
+                  val group = reduced match {
+                    case s: ReplicatedDeltaSize if s.deltaSize >= maxDeltaSize => NoDeltaPlaceholder
+                    case _                                                     => reduced
                   }
                   cache = cache.updated(cacheKey, group)
                   group

@@ -56,6 +56,9 @@ object ORSet {
   /** INTERNAL API */
   @InternalApi private[akka] final case class AddDeltaOp[A](underlying: ORSet[A]) extends AtomicDeltaOp[A] {
 
+    // merged AddDeltaOps accumulate the added elements
+    override def deltaSize: Int = math.max(1, underlying.elementsMap.size)
+
     override def merge(that: DeltaOp): DeltaOp = that match {
       case AddDeltaOp(u) =>
         // Note that we only merge deltas originating from the same node
@@ -87,6 +90,8 @@ object ORSet {
 
   /** INTERNAL API: Used for `clear` but could be used for other cases also */
   @InternalApi private[akka] final case class FullStateDeltaOp[A](underlying: ORSet[A]) extends AtomicDeltaOp[A] {
+    override def deltaSize: Int = math.max(1, underlying.elementsMap.size)
+
     override def merge(that: DeltaOp): DeltaOp = that match {
       case _: AtomicDeltaOp[_] => DeltaGroup(Vector(this, that))
       case DeltaGroup(ops)     => DeltaGroup(this +: ops)
@@ -112,7 +117,14 @@ object ORSet {
 
     override def zero: ORSet[A] = ORSet.empty
 
-    override def deltaSize: Int = ops.size
+    override def deltaSize: Int = {
+      var size = 0
+      ops.foreach {
+        case op: ReplicatedDeltaSize => size += op.deltaSize
+        case _                       => size += 1
+      }
+      size
+    }
   }
 
   /**
