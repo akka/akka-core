@@ -71,7 +71,14 @@ import akka.util.MessageBuffer
       }
 
     case ReturnRecoveryPermit =>
-      onReturnRecoveryPermit(sender())
+      val ref = sender()
+      if (pending.contains(ref))
+        log.debug(
+          "Recovery permit returned by [{}], which waits for a permit. It used a grant that was sent again.",
+          ref)
+      else if (!granted.contains(ref))
+        log.debug("Recovery permit returned by [{}], which holds no permit", ref)
+      onReturnRecoveryPermit(ref)
 
     case Terminated(ref) =>
       // pre-mature termination should be rare
