@@ -146,6 +146,8 @@ private[akka] final class BehaviorSetup[C, E, S](
    * Use this instead of `context.pipeToSelf`. The result is ignored when it arrives after a restart of the entity.
    */
   def pipeToSelf[T](future: Future[T])(mapResult: Try[T] => InternalProtocol): Unit =
+    // FutureResult is not an InternalProtocol, so that no state can receive it. The interceptor of the entity
+    // accepts Any, and passes on only the results of the current incarnation.
     context.asInstanceOf[ActorContext[Any]].pipeToSelf(future)(result => FutureResult(this, mapResult(result)))
 
   private var recoveryTimer: OptionVal[Cancellable] = OptionVal.None
