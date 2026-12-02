@@ -53,7 +53,9 @@ import akka.util.MessageBuffer
       // An actor that is restarted requests a permit again.
       val ref = sender()
       if (granted.contains(ref)) {
-        // the grant may have been lost with the previous incarnation
+        // The grant may have been lost with the previous incarnation, for example in a full restart stash.
+        // If an incarnation used it, this grant is extra. A later incarnation that waits in the queue can use
+        // it, and then one recovery runs beyond maxPermits until it completes or is granted from the queue.
         ref ! RecoveryPermitGranted
       } else if (!pending.contains(ref)) {
         context.watch(ref)
