@@ -49,6 +49,10 @@ private[akka] class RequestingRecoveryPermit[C, S](override val setup: BehaviorS
           case InternalProtocol.RecoveryPermitGranted =>
             becomeRecovering(receivedPoisonPill)
 
+          case InternalProtocol.ContinueUnstash =>
+            // only Running sends it, so here it is from before a restart
+            Behaviors.unhandled
+
           case other =>
             if (receivedPoisonPill) {
               if (setup.settings.logOnStashing)
