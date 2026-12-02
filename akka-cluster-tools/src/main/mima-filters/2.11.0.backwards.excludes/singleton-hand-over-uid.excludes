@@ -1,0 +1,8 @@
+# internal HandOverDone and TakeOverFromMe changed from case objects to case classes, with the sender's uid,
+# and for HandOverDone whether the singleton was handed over
+ProblemFilters.exclude[MissingTypesProblem]("akka.cluster.singleton.ClusterSingletonManager$Internal$HandOverDone$")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.cluster.singleton.ClusterSingletonManager#Internal#HandOverDone.*")
+ProblemFilters.exclude[FinalMethodProblem]("akka.cluster.singleton.ClusterSingletonManager#Internal#HandOverDone.toString")
+ProblemFilters.exclude[MissingTypesProblem]("akka.cluster.singleton.ClusterSingletonManager$Internal$TakeOverFromMe$")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.cluster.singleton.ClusterSingletonManager#Internal#TakeOverFromMe.*")
+ProblemFilters.exclude[FinalMethodProblem]("akka.cluster.singleton.ClusterSingletonManager#Internal#TakeOverFromMe.toString")
