@@ -30,9 +30,9 @@ private[akka] trait DurableStateStoreInteractions[C, S] {
 
   // FIXME use CircuitBreaker here, that can also replace the RecoveryTimeout
 
-  protected def internalGet(ctx: ActorContext[InternalProtocol]): Unit = {
+  protected def internalGet(): Unit = {
     val persistenceId = setup.persistenceId.id
-    ctx.pipeToSelf[GetObjectResult[Any]](setup.durableStateStore.getObject(persistenceId)) {
+    setup.pipeToSelf[GetObjectResult[Any]](setup.durableStateStore.getObject(persistenceId)) {
       case Success(state) => InternalProtocol.GetSuccess(state)
       case Failure(cause) => InternalProtocol.GetFailure(cause)
     }
@@ -67,7 +67,7 @@ private[akka] trait DurableStateStoreInteractions[C, S] {
         setup.durableStateStore.upsertObject(persistenceId, newRunningState.revision, value, setup.tag)
     }
 
-    ctx.pipeToSelf[Done](upsertResult) {
+    setup.pipeToSelf[Done](upsertResult) {
       case Success(_)     => InternalProtocol.UpsertSuccess
       case Failure(cause) => InternalProtocol.UpsertFailure(cause)
     }
@@ -76,7 +76,6 @@ private[akka] trait DurableStateStoreInteractions[C, S] {
   }
 
   protected def internalDelete(
-      ctx: ActorContext[InternalProtocol],
       cmd: Any,
       state: Running.RunningState[S],
       changeEvent: OptionVal[Any]): Running.RunningState[S] = {
@@ -102,7 +101,7 @@ private[akka] trait DurableStateStoreInteractions[C, S] {
         setup.durableStateStore.deleteObject(persistenceId, newRunningState.revision)
     }
 
-    ctx.pipeToSelf[Done](deleteResult) {
+    setup.pipeToSelf[Done](deleteResult) {
       case Success(_)     => InternalProtocol.DeleteSuccess
       case Failure(cause) => InternalProtocol.DeleteFailure(cause)
     }
