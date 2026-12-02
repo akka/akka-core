@@ -325,6 +325,12 @@ Scala
 Java
 :  @@snip [BasicPersistentBehaviorTest.java](/akka-persistence-typed/src/test/java/jdocs/akka/persistence/typed/BasicPersistentBehaviorTest.java) { #actor-context }
 
+If a message adapter function, or the mapping function of `pipeToSelf` or `ask`, throws an exception, the
+@apidoc[EventSourcedBehavior] receives the `MessageAdaptionFailure` signal. If the signal handler does not handle the
+signal, the exception fails the actor and @ref[supervision](fault-tolerance.md) applies, as for other actors. This also
+applies while the actor recovers. To keep the actor running, handle `MessageAdaptionFailure` in the signal handler, or
+supervise the actor with `SupervisorStrategy.resume`.
+
 ## Changing Behavior
 
 After processing a message, actors are able to return the @apidoc[typed.Behavior] that is used
