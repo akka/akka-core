@@ -13,6 +13,7 @@ import org.slf4j.MDC
 
 import akka.actor.{ ActorRef => ClassicActorRef }
 import akka.actor.Cancellable
+import akka.actor.WrappedMessage
 import akka.actor.typed.Signal
 import akka.actor.typed.scaladsl.ActorContext
 import akka.annotation.InternalApi
@@ -36,7 +37,7 @@ import akka.util.OptionVal
   /**
    * Result of a future that the incarnation of `setup` started, see [[BehaviorSetup#pipeToSelf]].
    */
-  final case class FutureResult(setup: BehaviorSetup[_, _], msg: InternalProtocol)
+  final case class FutureResult(setup: BehaviorSetup[_, _], message: InternalProtocol) extends WrappedMessage
 }
 
 /**
