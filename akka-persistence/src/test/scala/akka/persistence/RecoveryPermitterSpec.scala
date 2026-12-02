@@ -49,6 +49,10 @@ class RecoveryPermitterSpec
     akka.persistence.max-concurrent-recoveries = 3
     akka.persistence.journal.plugin = "akka.persistence.journal.inmem"
     akka.actor.warn-about-java-serializer-usage = off
+    small-stash-mailbox {
+      mailbox-type = "akka.dispatch.UnboundedDequeBasedMailbox"
+      stash-capacity = 2
+    }
   """))
     with ImplicitSender {
   import RecoveryPermitter._
@@ -209,6 +213,28 @@ class RecoveryPermitterSpec
       permitter.tell(ReturnRecoveryPermit, p1.ref)
       permitter.tell(ReturnRecoveryPermit, p2.ref)
       permitter.tell(ReturnRecoveryPermit, p4.ref)
+    }
+
+    "not take a second permit for a persistent actor that is restarted while it waits" in {
+      val holders = (1 to 3).map(_ => TestProbe())
+      holders.foreach(h => requestPermit(h))
+      val probe = TestProbe()
+
+      val persistentActor =
+        system.actorOf(testProps("restarted-while-waiting", probe.ref).withMailbox("small-stash-mailbox"))
+      // the third command overflows the stash, and the restarted actor requests a permit again
+      EventFilter[StashOverflowException](occurrences = 1).intercept {
+        (1 to 3).foreach(n => persistentActor ! s"cmd-$n")
+      }
+      probe.expectMsg("postStop")
+
+      holders.foreach(h => permitter.tell(ReturnRecoveryPermit, h.ref))
+      probe.expectMsg(RecoveryCompleted)
+      // while the persistent actor is running
+      expectFreePermits(permitter, 3)
+
+      persistentActor ! "stop"
+      probe.expectMsg("postStop")
     }
 
     "not take a second permit for an actor that requests again, while permits are free" in {
