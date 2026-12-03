@@ -9,9 +9,9 @@ repositories {
 }
 
 dependencies {
-  implementation 'com.typesafe.akka:akka-actor-typed_2.13:2.11.0'
+  implementation 'com.typesafe.akka:akka-actor-typed_2.13:2.11.1'
   implementation 'ch.qos.logback:logback-classic:1.6.6'
-  testImplementation 'com.typesafe.akka:akka-actor-testkit-typed_2.13:2.11.0'
+  testImplementation 'com.typesafe.akka:akka-actor-testkit-typed_2.13:2.11.1'
   testImplementation 'junit:junit:4.13.1'
 }
 

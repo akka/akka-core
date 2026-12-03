@@ -1,7 +1,7 @@
 import com.typesafe.sbt.SbtMultiJvm.multiJvmSettings
 import com.typesafe.sbt.SbtMultiJvm.MultiJvmKeys.MultiJvm
 
-val AkkaVersion = "2.11.0"
+val AkkaVersion = "2.11.1"
 val AkkaDiagnosticsVersion = "2.1.1"
 val LogbackClassicVersion = "1.6.3"
 val ScalaTestVersion = "3.2.17"

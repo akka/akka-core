@@ -127,7 +127,10 @@ if [ "$COMMIT_AND_PR" = true ]; then
   echo "Pushing $NEW_BRANCH..."
   git push -u origin "$NEW_BRANCH"
   echo "Opening pull request..."
-  gh pr create --base "$TARGET_BASE" --title "$COMMIT_MSG" --body "$COMMIT_MSG"
+  # Name the repo and head branch explicitly: with several remotes (e.g. forks)
+  # and no `gh repo set-default`, gh refuses to guess the base repository.
+  gh pr create --repo akka/akka-core --head "$NEW_BRANCH" \
+    --base "$TARGET_BASE" --title "$COMMIT_MSG" --body "$COMMIT_MSG"
   echo "Done."
 else
   echo

@@ -1,4 +1,4 @@
-val AkkaVersion = "2.11.0"
+val AkkaVersion = "2.11.1"
 val AkkaHttpVersion = "10.7.1"
 val AkkaDiagnostics = "2.2.1"
 val LogbackVersion = "1.6.3"

@@ -1,4 +1,4 @@
-val AkkaVersion = "2.11.0"
+val AkkaVersion = "2.11.1"
 val AlpakkaKafkaVersion = "7.0.1"
 val AkkaManagementVersion = "1.6.0"
 val AkkaHttpVersion = "10.7.0"
