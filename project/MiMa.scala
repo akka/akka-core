@@ -24,7 +24,7 @@ object MiMa extends AutoPlugin {
   private val firstPatchOf210 = 0
   private val latestPatchOf210 = 24
   private val firstPatchOf211 = 0
-  private val latestPatchOf211 = 0
+  private val latestPatchOf211 = 1
 
   override def requires = MimaPlugin
   override def trigger = allRequirements
