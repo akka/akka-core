@@ -49,18 +49,21 @@ private[akka] class RequestingRecoveryPermit[C, S](override val setup: BehaviorS
           case InternalProtocol.RecoveryPermitGranted =>
             becomeRecovering(receivedPoisonPill)
 
-          case InternalProtocol.ContinueUnstash =>
-            // only Running sends it, so here it is from before a restart
-            Behaviors.unhandled
-
-          case other =>
+          case msg @ (_: InternalProtocol.IncomingCommand[_] | _: DurableStateBehaviorImpl.GetState[_]) =>
             if (receivedPoisonPill) {
               if (setup.settings.logOnStashing)
-                setup.internalLogger.debug("Discarding message [{}], because actor is to be stopped.", other)
+                setup.internalLogger.debug("Discarding message [{}], because actor is to be stopped.", msg)
               Behaviors.unhandled
             } else {
-              stashInternal(other)
+              stashInternal(msg)
             }
+
+          // This incarnation has not sent a request to the store, started a timer or sent a message to itself yet, so
+          // these are for an incarnation before a restart.
+          case InternalProtocol.RecoveryTimeout | InternalProtocol.ContinueUnstash | _: InternalProtocol.GetSuccess[_] |
+              _: InternalProtocol.GetFailure | InternalProtocol.UpsertSuccess | _: InternalProtocol.UpsertFailure |
+              InternalProtocol.DeleteSuccess | _: InternalProtocol.DeleteFailure =>
+            Behaviors.unhandled
 
         }
         .receiveSignal {
