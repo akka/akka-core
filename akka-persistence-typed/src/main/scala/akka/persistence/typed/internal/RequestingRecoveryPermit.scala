@@ -61,8 +61,8 @@ private[akka] class RequestingRecoveryPermit[C, E, S](override val setup: Behavi
               stashInternal(msg)
             }
 
-          // This incarnation has not sent a request, started a timer or sent a message to itself yet, so these are
-          // for an incarnation before a restart.
+          // This incarnation has not sent a request to the journal or the snapshot store, started a timer or sent a
+          // message to itself yet, so these are for an incarnation before a restart.
           case _: InternalProtocol.JournalResponse | _: InternalProtocol.SnapshotterResponse |
               _: InternalProtocol.RecoveryTickEvent | InternalProtocol.ContinueUnstash |
               _: InternalProtocol.AsyncEffectCompleted[_, _, _] |

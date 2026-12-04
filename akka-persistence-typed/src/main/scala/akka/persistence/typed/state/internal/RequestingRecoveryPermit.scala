@@ -58,8 +58,8 @@ private[akka] class RequestingRecoveryPermit[C, S](override val setup: BehaviorS
               stashInternal(msg)
             }
 
-          // This incarnation has not sent a request, started a timer or sent a message to itself yet, so these are
-          // for an incarnation before a restart.
+          // This incarnation has not sent a request to the store, started a timer or sent a message to itself yet, so
+          // these are for an incarnation before a restart.
           case InternalProtocol.RecoveryTimeout | InternalProtocol.ContinueUnstash | _: InternalProtocol.GetSuccess[_] |
               _: InternalProtocol.GetFailure | InternalProtocol.UpsertSuccess | _: InternalProtocol.UpsertFailure |
               InternalProtocol.DeleteSuccess | _: InternalProtocol.DeleteFailure =>
