@@ -336,18 +336,21 @@ class EventSourcedLateResponseSpec
       permit.take()
       actor ! Persist(2)
       val (write, _) = store.expectRequest[WriteMessages]
+      // The entity stashes Get(1) while it waits for the write. The internal stash survives a restart after a failed
+      // write, so Get(1) comes ahead of the late response there.
+      actor ! Get(1, probe.ref)
       // The first WriteMessageFailure fails the entity. The supervisor stashes the second one during the backoff and
       // delivers it to the new incarnation.
       store.writeFailed(write)
       probe.expectMessage(Restarting)
-      actor ! Get(1, probe.ref)
       actor ! Get(2, probe.ref)
+      actor ! Get(3, probe.ref)
       barrier(actor, persistenceId, probe)
       permit.release()
       store.answerRecovery()
       probe.expectMessage(Recovered)
-      actor ! Get(3, probe.ref)
-      probe.receiveMessages(3) shouldBe Seq(1, 2, 3)
+      actor ! Get(4, probe.ref)
+      probe.receiveMessages(4) shouldBe Seq(1, 2, 3, 4)
     }
 
     "handle a command after a replay response from before a restart" in withPermitHolder { permit =>
