@@ -9,6 +9,7 @@ import static java.util.Collections.singletonList;
 import static org.junit.Assert.assertEquals;
 
 import akka.Done;
+import akka.actor.testkit.typed.TestException;
 import akka.actor.testkit.typed.javadsl.LogCapturing;
 import akka.actor.testkit.typed.javadsl.LoggingTestKit;
 import akka.actor.testkit.typed.javadsl.TestKitJunitResource;
@@ -826,5 +827,95 @@ public class EventSourcedBehaviorJavaDslTest extends JUnitSuite {
     probe.expectMessage("0 onCommand");
     probe.expectMessage("1 applyEvent");
     probe.expectMessage("1 thenRun");
+  }
+
+  static class AdaptionFailureBehavior extends EventSourcedBehavior<String, String, String> {
+    private final ActorRef<Integer> adapter;
+    private final ActorRef<Object> probe;
+    private final boolean handleAdaptionFailure;
+
+    AdaptionFailureBehavior(
+        PersistenceId persistenceId,
+        ActorContext<String> context,
+        ActorRef<Object> probe,
+        boolean handleAdaptionFailure) {
+      super(persistenceId);
+      this.adapter =
+          context.messageAdapter(
+              Integer.class,
+              n -> {
+                throw new TestException("boom");
+              });
+      this.probe = probe;
+      this.handleAdaptionFailure = handleAdaptionFailure;
+    }
+
+    @Override
+    public String emptyState() {
+      return "";
+    }
+
+    @Override
+    public CommandHandler<String, String, String> commandHandler() {
+      return newCommandHandlerBuilder()
+          .forAnyState()
+          .onCommand(
+              cmd -> cmd.equals("adapt"),
+              cmd -> {
+                adapter.tell(1);
+                return Effect().none();
+              })
+          .onCommand(
+              cmd -> cmd.equals("ping"),
+              cmd -> Effect().none().thenRun(state -> probe.tell("pong")))
+          .build();
+    }
+
+    @Override
+    public EventHandler<String, String> eventHandler() {
+      return newEventHandlerBuilder().forAnyState().onAnyEvent((state, event) -> state + event);
+    }
+
+    @Override
+    public SignalHandler<String> signalHandler() {
+      SignalHandlerBuilder<String> builder =
+          newSignalHandlerBuilder()
+              .onSignal(RecoveryCompleted.class, (state, completed) -> probe.tell("recovered"));
+      if (handleAdaptionFailure) {
+        builder.onSignal(
+            MessageAdaptionFailure.class, (state, failure) -> probe.tell(failure.exception()));
+      }
+      return builder.build();
+    }
+  }
+
+  @Test
+  public void failWhenMessageAdapterThrowsUnlessTheSignalIsHandled() {
+    TestProbe<Object> probe = testKit.createTestProbe();
+    PersistenceId pid1 = nextPersistenceId();
+    ActorRef<String> c1 =
+        testKit.spawn(
+            Behaviors.<String>setup(
+                ctx -> new AdaptionFailureBehavior(pid1, ctx, probe.getRef(), false)));
+    probe.expectMessage("recovered");
+    LoggingTestKit.error(TestException.class)
+        .expect(
+            testKit.system(),
+            () -> {
+              c1.tell("adapt");
+              return null;
+            });
+    probe.expectTerminated(c1);
+
+    PersistenceId pid2 = nextPersistenceId();
+    ActorRef<String> c2 =
+        testKit.spawn(
+            Behaviors.<String>setup(
+                ctx -> new AdaptionFailureBehavior(pid2, ctx, probe.getRef(), true)));
+    probe.expectMessage("recovered");
+    c2.tell("adapt");
+    probe.expectMessage(new TestException("boom"));
+    c2.tell("ping");
+    probe.expectMessage("pong");
   }
 }

@@ -19,6 +19,7 @@ import akka.actor.typed.BackoffSupervisorStrategy
 import akka.actor.typed.Behavior
 import akka.actor.typed.BehaviorInterceptor
 import akka.actor.typed.PostStop
+import akka.actor.typed.PreRestart
 import akka.actor.typed.Signal
 import akka.actor.typed.SupervisorStrategy
 import akka.actor.typed.internal.ActorContextImpl
@@ -256,10 +257,16 @@ private[akka] final case class EventSourcedBehaviorImpl[Command, Event, State](
                 ctx: typed.TypedActorContext[Any],
                 signal: Signal,
                 target: SignalTarget[InternalProtocol]): Behavior[InternalProtocol] = {
-              if (signal == PostStop) {
-                eventSourcedSetup.cancelRecoveryTimer()
-                // clear stash to be GC friendly
-                stashState.clearStashBuffers()
+              signal match {
+                case PostStop =>
+                  eventSourcedSetup.cancelRecoveryTimer()
+                  // clear stash to be GC friendly
+                  stashState.clearStashBuffers()
+                case PreRestart =>
+                  // The next incarnation has another BehaviorSetup, which does not know this timer.
+                  // The stash is kept, because it must survive a restart after a persist failure.
+                  eventSourcedSetup.cancelRecoveryTimer()
+                case _ =>
               }
               target(ctx, signal)
             }
