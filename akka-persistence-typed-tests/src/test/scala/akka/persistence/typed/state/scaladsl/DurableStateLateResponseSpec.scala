@@ -19,6 +19,7 @@ import akka.actor.typed.Behavior
 import akka.actor.typed.PreRestart
 import akka.actor.typed.Signal
 import akka.actor.typed.SupervisorStrategy
+import akka.actor.typed.internal.PoisonPill
 import akka.actor.typed.scaladsl.Behaviors
 import akka.actor.typed.scaladsl.adapter._
 import akka.persistence.Persistence
@@ -122,24 +123,44 @@ class DurableStateLateResponseSpec
     finally permit.close()
   }
 
+  // Spawns the entity, takes the permit after the first recovery and restarts the entity. Then sends RecoveryTimeout
+  // as the recovery timer of the earlier incarnation sends it. The new incarnation waits for the permit.
+  private def restartWithLateTimeout(
+      persistenceId: PersistenceId,
+      probe: TestProbe[Any],
+      permit: PermitHolder): ActorRef[Command] = {
+    val actor = spawn(
+      Behaviors.supervise(Entity(persistenceId, probe.ref)).onFailure[TestException](SupervisorStrategy.restart))
+    probe.expectMessage(Recovered)
+    permit.take()
+    send(actor, Fail)
+    probe.expectMessage(Restarting)
+    send(actor, InternalProtocol.RecoveryTimeout)
+    actor
+  }
+
   "A durable state entity" must {
 
     "handle a command after a recovery timeout from before a restart" in withPermitHolder { permit =>
       val persistenceId = nextPersistenceId()
       val probe = createTestProbe[Any]()
-      val actor = spawn(
-        Behaviors.supervise(Entity(persistenceId, probe.ref)).onFailure[TestException](SupervisorStrategy.restart))
-      probe.expectMessage(Recovered)
-      permit.take()
-      send(actor, Fail)
-      probe.expectMessage(Restarting)
-      // as the recovery timer of the earlier incarnation sends it
-      send(actor, InternalProtocol.RecoveryTimeout)
+      val actor = restartWithLateTimeout(persistenceId, probe, permit)
       actor ! Get(0, probe.ref)
       barrier(actor, persistenceId, probe)
       permit.release()
       probe.expectMessage(Recovered)
       barrier(actor, persistenceId, probe, 0)
+    }
+
+    "stop on a PoisonPill after a recovery timeout from before a restart" in withPermitHolder { permit =>
+      val persistenceId = nextPersistenceId()
+      val probe = createTestProbe[Any]()
+      val actor = restartWithLateTimeout(persistenceId, probe, permit)
+      actor.toClassic ! PoisonPill
+      barrier(actor, persistenceId, probe)
+      permit.release()
+      probe.expectMessage(Recovered)
+      probe.expectTerminated(actor)
     }
   }
 }
