@@ -99,6 +99,33 @@ To test recovery the `restart` method of the `EventSourcedBehaviorTestKit` can b
 behavior, which will then recover from stored snapshot and events from previous commands. It's also possible
 to populate the storage with events or simulate failures by using the underlying @apidoc[PersistenceTestKit].
 
+## Testing DurableStateBehavior
+
+A `DurableStateBehavior` can be tested with the @apidoc[ActorTestKit] and the in-memory durable state store from
+`akka-persistence-testkit`. Enable the store with the `PersistenceTestKitDurableStateStorePlugin.config` configuration,
+or set `akka.persistence.state.plugin = "akka.persistence.testkit.state"` in the test configuration.
+
+Scala
+:   ```scala
+    val testKit = ActorTestKit(PersistenceTestKitDurableStateStorePlugin.config)
+    ```
+
+Java
+:   ```java
+    Config config = ConfigFactory.parseString(
+        "akka.persistence.state.plugin = \"akka.persistence.testkit.state\"");
+    ActorTestKit testKit = ActorTestKit.create(config);
+    ```
+
+Spawn the behavior with a test `PersistenceId`, send commands to it, and use test probes for replies and query results.
+The behavior reads its initial state from the in-memory store during startup and persists state updates through the
+same `Effect.persist` and `Effect.delete` paths as with a real durable state store. Stop the actor and spawn it again
+with the same persistence identifier to verify recovery.
+
+For tests that need to prepare or inspect stored state directly, use `PersistenceTestKitDurableStateStore`. It provides
+`upsertObject`, `getObject`, and `deleteObject` operations and tracks the state revision. The Scala and Java variants
+are available in `akka.persistence.testkit.state.scaladsl` and `akka.persistence.testkit.state.javadsl` respectively.
+
 ## Persistence TestKit
 
 **Note!** The `PersistenceTestKit` is a new feature: the API may have changes breaking source compatibility in future versions.
