@@ -7,6 +7,8 @@ package akka.persistence.typed.state.internal
 import scala.concurrent.duration._
 
 import akka.actor.typed.Behavior
+import akka.actor.typed.PostStop
+import akka.actor.typed.PreRestart
 import akka.actor.typed.Signal
 import akka.actor.typed.internal.PoisonPill
 import akka.actor.typed.scaladsl.AbstractBehavior
@@ -97,6 +99,17 @@ private[akka] class Recovering[C, S](
     case PoisonPill =>
       recoveryState = recoveryState.copy(receivedPoisonPill = true)
       this
+    // PostStop and PreRestart return the recovery permit at once. A restart does not stop the actor, so the
+    // RecoveryPermitter does not reclaim the permit with death watch. The signals are still delivered to the
+    // signal handler of the user, as in ReplayingEvents of an EventSourcedBehavior.
+    case PostStop =>
+      tryReturnRecoveryPermit("PostStop")
+      setup.onSignal(recoveryState.state, PostStop, catchAndLog = true)
+      Behaviors.stopped
+    case PreRestart =>
+      tryReturnRecoveryPermit("PreRestart")
+      setup.onSignal(recoveryState.state, PreRestart, catchAndLog = true)
+      Behaviors.stopped
     case signal =>
       if (setup.onSignal(recoveryState.state, signal, catchAndLog = true)) this
       else Behaviors.unhandled

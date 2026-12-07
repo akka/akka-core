@@ -1195,7 +1195,8 @@ private[akka] object Running {
         AsyncReplicationInterceptCompleted(() => next(new HandlingCommands(waiting.state)))
       case Failure(exc) =>
         setup.internalLogger.debug(s"Async replication intercept failed: $exc")
-        // throw when the message is handled, an exception from this function would be ignored
+        // Throw when the message is handled, so that the failure always fails the entity. An exception from this
+        // function is a MessageAdaptionFailure, and the entity would wait forever if the signal handler handles it.
         AsyncReplicationInterceptCompleted(() => throw exc)
     }
     waiting
