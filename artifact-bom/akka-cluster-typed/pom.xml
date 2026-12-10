@@ -24,7 +24,7 @@
         <dependency>
             <groupId>com.github.jnr</groupId>
             <artifactId>jnr-constants</artifactId>
-            <version>0.10.4</version>
+            <version>0.11.4</version>
         </dependency>
         <dependency>
             <groupId>com.github.jnr</groupId>
@@ -54,7 +54,12 @@
         <dependency>
             <groupId>org.lmdbjava</groupId>
             <artifactId>lmdbjava</artifactId>
-            <version>0.9.1</version>
+            <version>0.9.4</version>
+        </dependency>
+        <dependency>
+            <groupId>org.lmdbjava</groupId>
+            <artifactId>native</artifactId>
+            <version>0.9.38-1</version>
         </dependency>
         <dependency>
             <groupId>org.ow2.asm</groupId>
