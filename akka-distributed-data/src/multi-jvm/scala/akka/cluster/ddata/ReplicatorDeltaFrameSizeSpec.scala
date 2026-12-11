@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026-2025 Lightbend Inc. <https://www.lightbend.com>
+ * Copyright (C) 2025 Lightbend Inc. <https://www.lightbend.com>
  */
 
 package akka.cluster.ddata
@@ -108,7 +108,9 @@ class ReplicatorDeltaFrameSizeSpec
       enterBarrier("updated-2")
 
       runOn(second) {
-        within(15.seconds) {
+        // shorter than the gossip interval, so that it is most likely replicated by the deltas, but the
+        // check for Dropped messages is what verifies that the deltas fit in the frame size
+        within(6.seconds) {
           awaitAssert {
             keys.foreach { key =>
               elementsOf(key) should ===(elements(key).toSet)
@@ -133,7 +135,9 @@ class ReplicatorDeltaFrameSizeSpec
       enterBarrier("updated-3")
 
       runOn(second) {
-        within(15.seconds) {
+        // shorter than the gossip interval, so that it is most likely replicated by the deltas, but the
+        // check for Dropped messages is what verifies that the deltas fit in the frame size
+        within(6.seconds) {
           awaitAssert {
             elementsOf(key) should ===(elements.toSet)
           }

@@ -4,6 +4,7 @@
 
 package akka.cluster.ddata
 
+import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Optional
 import java.util.concurrent.ThreadLocalRandom
@@ -1297,15 +1298,35 @@ final class Replicator(settings: ReplicatorSettings) extends Actor with ActorLog
 
     override def maxDeltaSize: Int = settings.maxDeltaSize
 
-    // The sizes don't have to be exact, rather error on too small messages. The margin is for
-    // the message envelope and the other fields of DeltaPropagation.
-    override def maxDeltaPropagationSize: Int = payloadSizeAggregator.maxFrameSize - 256
+    // The sizes don't have to be exact, rather error on too small messages. Until the compression tables
+    // have been advertised the Artery envelope contains the sender and recipient as literal actor paths,
+    // and the recipient ActorSelection also contains the path elements. DeltaPropagation contains the
+    // address of this node. The remaining margin is for the fixed fields of the envelope and messages.
+    override def maxDeltaPropagationSize: Int = {
+      val maxAddressSize =
+        Replicator.this.allNodes.iterator.map(n => utf8Length(n.address.toString)).foldLeft(selfAddressSize)(math.max)
+      payloadSizeAggregator.maxFrameSize - 256 - 3 * maxAddressSize - 2 * selfPathSize
+    }
+
+    private val selfAddressSize = utf8Length(selfAddress.toString)
+    private val selfPathSize = utf8Length(self.path.toStringWithoutAddress)
 
     override def estimatedDeltaSize(key: KeyId, delta: ReplicatedData): Int = {
-      // key, seqNrs and protobuf field overhead
-      val overhead = key.length + 32
-      serializer.toBinary(deltaEnvelope(key, delta)).length + overhead
+      try {
+        // key, seqNrs and protobuf field overhead
+        val overhead = utf8Length(key) + 32
+        serializer.toBinary(deltaEnvelope(key, delta)).length + overhead
+      } catch {
+        case NonFatal(e) =>
+          log.warning(
+            "Couldn't serialize delta of [{}] to estimate its size, full state will be gossiped instead: {}",
+            key,
+            e)
+          Int.MaxValue
+      }
     }
+
+    private def utf8Length(s: String): Int = s.getBytes(StandardCharsets.UTF_8).length
 
     override def createDeltaPropagation(deltas: Map[KeyId, (ReplicatedData, Long, Long)]): DeltaPropagation = {
       DeltaPropagation(selfUniqueAddress, reply = false, deltas.iterator.collect {
@@ -1629,9 +1650,6 @@ final class Replicator(settings: ReplicatorSettings) extends Actor with ActorLog
 
     def deltaOrPlaceholder(d: DeltaReplicatedData): Option[ReplicatedDelta] = {
       d.delta match {
-        case Some(s: ReplicatedDeltaSize) if s.deltaSize >= settings.maxDeltaSize =>
-          // discard too large deltas, also when a single update produced it, full state is used instead
-          Some(NoDeltaPlaceholder)
         case s @ Some(_) => s
         case None        => Some(NoDeltaPlaceholder)
       }

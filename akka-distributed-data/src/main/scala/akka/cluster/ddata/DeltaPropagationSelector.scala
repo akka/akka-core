@@ -38,12 +38,14 @@ private[akka] trait DeltaPropagationSelector {
 
   /**
    * Max size in bytes of the deltas in one `DeltaPropagation` message. The deltas to a node are split into
-   * several messages if they don't fit in one.
+   * several messages if they don't fit in one. Evaluated once for each propagation tick.
    */
   def maxDeltaPropagationSize: Int
 
   /**
    * Estimated size in bytes of the delta for the key, as included in a `DeltaPropagation` message.
+   * `Int.MaxValue` if the size can't be determined, e.g. because the delta can't be serialized, and then
+   * the delta is not sent and full state gossip is used instead.
    */
   def estimatedDeltaSize(key: KeyId, delta: ReplicatedData): Int
 
@@ -101,6 +103,7 @@ private[akka] trait DeltaPropagationSelector {
       }
       deltaNodeRoundRobinCounter += sliceSize
 
+      val maxSize = maxDeltaPropagationSize
       var result = Map.empty[UniqueAddress, immutable.Seq[DeltaPropagation]]
 
       // in most cases the delta group merging will be the same for each node,
@@ -144,10 +147,10 @@ private[akka] trait DeltaPropagationSelector {
       // only about not missing any version in between.
       def chunks(key: KeyId, entries: TreeMap[Long, ReplicatedData]): Vector[DeltaChunk] = {
         val (group, size) = mergedGroup(key, entries)
-        if (size <= maxDeltaPropagationSize)
+        if (size <= maxSize)
           Vector(DeltaChunk(key, group, entries.firstKey, entries.lastKey, size))
-        else if (entries.size == 1)
-          // a single too large delta, full state gossip will be used instead
+        else if (entries.size == 1 || size == Int.MaxValue)
+          // a single too large delta, or the size is unknown, full state gossip will be used instead
           Vector(DeltaChunk(key, NoDeltaPlaceholder, entries.firstKey, entries.lastKey, 0))
         else {
           val (first, second) = entries.splitAt(entries.size / 2)
@@ -174,7 +177,7 @@ private[akka] trait DeltaPropagationSelector {
         if (deltas.nonEmpty) {
           // Important to include the pruning state in the deltas. For example if the delta is based
           // on an entry that has been pruned but that has not yet been performed on the target node.
-          val deltaPropagations = splitIntoMessages(deltas).map(createDeltaPropagation)
+          val deltaPropagations = splitIntoMessages(deltas, maxSize).map(createDeltaPropagation)
           result = result.updated(node, deltaPropagations)
         }
       }
@@ -187,8 +190,9 @@ private[akka] trait DeltaPropagationSelector {
    * Pack the deltas into as few messages as possible without exceeding `maxDeltaPropagationSize`.
    * Chunks of the same key are kept in order, in separate messages.
    */
-  private def splitIntoMessages(deltas: Vector[DeltaChunk]): Vector[Map[KeyId, (ReplicatedData, Long, Long)]] = {
-    val maxSize = maxDeltaPropagationSize
+  private def splitIntoMessages(
+      deltas: Vector[DeltaChunk],
+      maxSize: Int): Vector[Map[KeyId, (ReplicatedData, Long, Long)]] = {
     var messages = Vector.empty[Map[KeyId, (ReplicatedData, Long, Long)]]
     var current = Map.empty[KeyId, (ReplicatedData, Long, Long)]
     var currentSize = 0L

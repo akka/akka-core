@@ -196,13 +196,34 @@ class DeltaPropagationSelectorSpec extends AnyWordSpec with Matchers with TypeCh
       val selector = new TestSelector(selfUniqueAddress, nodes.take(3)) {
         override def nodesSliceSize(allNodesSize: Int): Int = 1
       }
-      val data = (1 to 20).foldLeft(ORSet.empty[String]) { (acc, n) =>
-        acc.add(selfUniqueAddress, n.toString)
-      }
-      selector.update("A", data.delta.get)
+      val elements = (1 to 20).map(_.toString)
+      val data = elements.foldLeft(ORSet.empty[String])(_.add(selfUniqueAddress, _)).resetDelta
+      // removals are not merged, so this is a DeltaGroup of 20 ops from one update
+      val removed = elements.foldLeft(data)(_.remove(selfUniqueAddress, _))
+      removed.delta.get.asInstanceOf[ReplicatedDeltaSize].deltaSize should ===(20)
+      selector.update("A", removed.delta.get)
       val expected =
         DeltaPropagation(selfUniqueAddress, false, Map("A" -> Delta(DataEnvelope(NoDeltaPlaceholder), 1L, 1L)))
       selector.collectPropagations() should ===(Map(nodes(0) -> Vector(expected)))
+    }
+
+    "not send deltas when their size can't be determined" in {
+      val selector = new TestSelector(selfUniqueAddress, nodes.take(1)) {
+        override def maxDeltaPropagationSize: Int = 25
+        override def estimatedDeltaSize(key: KeyId, delta: ReplicatedData): Int =
+          if (key == "A") Int.MaxValue else super.estimatedDeltaSize(key, delta)
+      }
+      selector.update("A", deltaA)
+      selector.update("A", deltaB)
+      selector.update("B", deltaB)
+      // A is not split into chunks, since the size of each chunk would be unknown too
+      val expected = Vector(
+        DeltaPropagation(
+          selfUniqueAddress,
+          false,
+          Map("A" -> Delta(DataEnvelope(NoDeltaPlaceholder), 1L, 2L), "B" -> Delta(DataEnvelope(deltaB), 1L, 1L))))
+      selector.collectPropagations() should ===(Map(nodes(0) -> expected))
+      selector.collectPropagations() should ===(Map.empty[UniqueAddress, Seq[DeltaPropagation]])
     }
 
     "split deltas of different keys into several messages when too large" in {

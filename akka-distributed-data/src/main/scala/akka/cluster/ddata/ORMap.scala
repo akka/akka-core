@@ -65,23 +65,6 @@ object ORMap {
     override def deltaSize: Int = 1
   }
 
-  /**
-   * INTERNAL API: approximate size of a value carried in a delta, for comparison with `max-delta-size`
-   */
-  @InternalApi private[akka] def valueDeltaSize(value: ReplicatedData): Int = {
-    val size = value match {
-      case d: ReplicatedDeltaSize => d.deltaSize
-      case s: ORSet[_]            => s.size
-      case m: ORMap[_, _]         => m.size
-      case m: ORMultiMap[_, _]    => m.size
-      case m: LWWMap[_, _]        => m.size
-      case m: PNCounterMap[_]     => m.size
-      case s: GSet[_]             => s.size
-      case _                      => 1
-    }
-    math.max(1, size)
-  }
-
   // PutDeltaOp contains ORSet delta and full value
   /** INTERNAL API */
   @InternalApi private[akka] final case class PutDeltaOp[A, B <: ReplicatedData](
@@ -89,11 +72,6 @@ object ORMap {
       value: (A, B),
       zeroTag: ZeroTag)
       extends AtomicDeltaOp[A, B] {
-
-    // 1 even though the full value is included, because that value is never larger than
-    // the full state that would replace it if the delta was discarded
-    override def deltaSize: Int = 1
-
     override def merge(that: DeltaOp): DeltaOp = that match {
       case put: PutDeltaOp[_, _] if this.value._1 == put.value._1 =>
         new PutDeltaOp[A, B](this.underlying.merge(put.underlying), put.asInstanceOf[PutDeltaOp[A, B]].value, zeroTag)
@@ -121,14 +99,6 @@ object ORMap {
       values: Map[A, B],
       zeroTag: ZeroTag)
       extends AtomicDeltaOp[A, B] {
-
-    // merged UpdateDeltaOps accumulate the updated values
-    override def deltaSize: Int = {
-      var size = 0
-      values.valuesIterator.foreach(v => size += valueDeltaSize(v))
-      math.max(1, size)
-    }
-
     override def merge(that: DeltaOp): DeltaOp = that match {
       case update: UpdateDeltaOp[_, _] =>
         new UpdateDeltaOp[A, B](
@@ -193,14 +163,7 @@ object ORMap {
     override def zero: DeltaReplicatedData =
       ops.headOption.fold(ORMap.empty[A, B].asInstanceOf[DeltaReplicatedData])(_.zero)
 
-    override def deltaSize: Int = {
-      var size = 0
-      ops.foreach {
-        case op: ReplicatedDeltaSize => size += op.deltaSize
-        case _                       => size += 1
-      }
-      size
-    }
+    override def deltaSize: Int = ops.size
   }
 }
 

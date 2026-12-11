@@ -763,36 +763,5 @@ class ORMapSpec extends AnyWordSpec with Matchers {
       }
     }
 
-    "not include size of full value in deltaSize of put" in {
-      val value = (1 to 20).foldLeft(ORSet.empty[String]) { (acc, n) =>
-        acc.add(node1, n.toString)
-      }
-      val m1 = ORMap.empty[String, ORSet[String]].put(node1, "a", value)
-      m1.delta.get.asInstanceOf[ReplicatedDeltaSize].deltaSize should ===(1)
-
-      val m2 = m1.put(node1, "b", ORSet.empty[String].add(node1, "x"))
-      // DeltaGroup of two PutDeltaOp
-      m2.delta.get.asInstanceOf[ReplicatedDeltaSize].deltaSize should ===(2)
-    }
-
-    "include size of value deltas in deltaSize of update" in {
-      val m0 = ORMultiMap.emptyWithValueDeltas[String, String].addBinding(node1, "a", "0").resetDelta
-      val m1 = (1 to 20).foldLeft(m0) { (acc, n) =>
-        acc.addBinding(node1, "a", n.toString)
-      }
-      // merged into one UpdateDeltaOp, with one AddDeltaOp of the 20 elements as value delta
-      m1.delta.get shouldBe a[ORMap.UpdateDeltaOp[_, _]]
-      m1.delta.get.asInstanceOf[ReplicatedDeltaSize].deltaSize should ===(20)
-    }
-
-    "not include size of full value in deltaSize of ORMultiMap without value deltas" in {
-      val m1 = (1 to 20).foldLeft(ORMultiMap.empty[String, String]) { (acc, n) =>
-        acc.addBinding(node1, "a", n.toString)
-      }
-      // merged into one PutDeltaOp with the full value
-      m1.delta.get shouldBe a[ORMap.PutDeltaOp[_, _]]
-      m1.delta.get.asInstanceOf[ReplicatedDeltaSize].deltaSize should ===(1)
-    }
-
   }
 }
