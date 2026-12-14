@@ -13,6 +13,7 @@ import akka.actor.{ Deploy, ExtendedActorSystem, NoScopeGiven, Props, Scope }
 import akka.protobufv3.internal.ByteString
 import akka.remote.ByteStringUtils
 import akka.remote.DaemonMsgCreate
+import akka.remote.NotAllowedClassRemoteDeploymentAttemptException
 import akka.remote.WireFormats.{ DaemonMsgCreateData, DeployData, PropsData }
 import akka.routing.{ NoRouter, RouterConfig }
 import akka.serialization.{ BaseSerializer, SerializationExtension, SerializerWithStringManifest }
@@ -32,6 +33,13 @@ private[akka] final class DaemonMsgCreateSerializer(val system: ExtendedActorSys
   import ProtobufSerializer.serializeActorRef
 
   private lazy val serialization = SerializationExtension(system)
+
+  private val untrustedMode: Boolean = system.settings.config.getBoolean("akka.remote.artery.untrusted-mode")
+  private val allowListEnabled: Boolean = system.settings.config.getBoolean("akka.remote.deployment.enable-allow-list")
+  private val allowedActorClasses: Set[String] =
+    if (allowListEnabled)
+      system.settings.config.getStringList("akka.remote.deployment.allowed-actor-classes").asScala.toSet
+    else Set.empty
 
   override val includeManifest: Boolean = false
 
@@ -162,7 +170,12 @@ private[akka] final class DaemonMsgCreateSerializer(val system: ExtendedActorSys
     def props = {
       import scala.jdk.CollectionConverters._
       val protoProps = proto.getProps
+      // apply the remote deployment settings before deserializing args and creating Props
+      if (untrustedMode)
+        throw new SecurityException("Remote deployment is not accepted in untrusted mode")
       val actorClass = system.dynamicAccess.getClassFor[AnyRef](protoProps.getClazz).get
+      if (allowListEnabled && !allowedActorClasses.contains(actorClass.getCanonicalName))
+        throw new NotAllowedClassRemoteDeploymentAttemptException(actorClass, allowedActorClasses)
       val args: Vector[AnyRef] =
         // message from a newer node always contains serializer ids and possibly a string manifest for each position
         if (protoProps.getSerializerIdsCount > 0) {
