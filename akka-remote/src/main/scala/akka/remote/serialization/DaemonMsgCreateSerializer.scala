@@ -10,6 +10,7 @@ import com.typesafe.config.{ Config, ConfigFactory }
 import util.{ Failure, Success }
 
 import akka.actor.{ Deploy, ExtendedActorSystem, NoScopeGiven, Props, Scope }
+import akka.event.{ LogMarker, Logging }
 import akka.protobufv3.internal.ByteString
 import akka.remote.ByteStringUtils
 import akka.remote.DaemonMsgCreate
@@ -18,6 +19,7 @@ import akka.remote.WireFormats.{ DaemonMsgCreateData, DeployData, PropsData }
 import akka.routing.{ NoRouter, RouterConfig }
 import akka.serialization.{ BaseSerializer, SerializationExtension, SerializerWithStringManifest }
 import scala.jdk.CollectionConverters._
+import scala.util.control.NoStackTrace
 
 /**
  * Serializes Akka's internal DaemonMsgCreate using protobuf
@@ -33,6 +35,7 @@ private[akka] final class DaemonMsgCreateSerializer(val system: ExtendedActorSys
   import ProtobufSerializer.serializeActorRef
 
   private lazy val serialization = SerializationExtension(system)
+  private val log = Logging.withMarker(system, classOf[DaemonMsgCreateSerializer])
 
   private val untrustedMode: Boolean = system.settings.config.getBoolean("akka.remote.artery.untrusted-mode")
   private val allowListEnabled: Boolean = system.settings.config.getBoolean("akka.remote.deployment.enable-allow-list")
@@ -170,12 +173,22 @@ private[akka] final class DaemonMsgCreateSerializer(val system: ExtendedActorSys
     def props = {
       import scala.jdk.CollectionConverters._
       val protoProps = proto.getProps
-      // apply the remote deployment settings before deserializing args and creating Props
-      if (untrustedMode)
-        throw new SecurityException("Remote deployment is not accepted in untrusted mode")
+      // These settings are applied here, before the args are deserialized and the Props created.
+      // RemoteSystemDaemon and MessageDispatcher never see a refused protobuf DaemonMsgCreate.
+      if (untrustedMode) {
+        log.debug(LogMarker.Security, "does not accept deployments (untrusted) for [{}]", proto.getPath)
+        throw new RemoteDeploymentRefusedException
+      }
       val actorClass = system.dynamicAccess.getClassFor[AnyRef](protoProps.getClazz).get
-      if (allowListEnabled && !allowedActorClasses.contains(actorClass.getCanonicalName))
-        throw new NotAllowedClassRemoteDeploymentAttemptException(actorClass, allowedActorClasses)
+      if (allowListEnabled && !allowedActorClasses.contains(actorClass.getCanonicalName)) {
+        log.error(
+          LogMarker.Security,
+          new NotAllowedClassRemoteDeploymentAttemptException(actorClass, allowedActorClasses),
+          "Received command to create remote Actor, but class [{}] is not allow-listed! Target path: [{}]",
+          actorClass.getCanonicalName,
+          proto.getPath)
+        throw new RemoteDeploymentRefusedException
+      }
       val args: Vector[AnyRef] =
         // message from a newer node always contains serializer ids and possibly a string manifest for each position
         if (protoProps.getSerializerIdsCount > 0) {
@@ -270,3 +283,8 @@ private[akka] final class DaemonMsgCreateSerializer(val system: ExtendedActorSys
   }
 
 }
+
+/** INTERNAL API: the refusal is already logged, the artery deserializer drops the message quietly. */
+private[akka] final class RemoteDeploymentRefusedException
+    extends RuntimeException("Remote deployment refused")
+    with NoStackTrace

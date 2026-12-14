@@ -161,6 +161,7 @@ private[akka] class RemoteSystemDaemon(
     try msg match {
       case message: DaemonMsg =>
         log.debug("Received command [{}] to RemoteSystemDaemon on [{}]", message, path.address)
+        // DaemonMsgCreate from the protobuf serializer is already checked by DaemonMsgCreateSerializer
         message match {
           case DaemonMsgCreate(_, _, path, _) if untrustedMode =>
             log.debug("does not accept deployments (untrusted) for [{}]", path) // TODO add security marker?

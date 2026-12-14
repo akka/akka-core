@@ -15,7 +15,6 @@ import akka.actor.Deploy
 import akka.actor.IndirectActorProducer
 import akka.actor.Props
 import akka.remote.DaemonMsgCreate
-import akka.remote.NotAllowedClassRemoteDeploymentAttemptException
 import akka.serialization.SerializationExtension
 import akka.testkit.AkkaSpec
 
@@ -48,7 +47,7 @@ class DaemonMsgCreateSerializerUntrustedSpec extends AkkaSpec(config("akka.remot
       val bytes =
         ser.serialize(DaemonMsgCreate(Props(classOf[Producer], "x"), Deploy.local, "/remote/x", testActor)).get
       constructed.set(false)
-      intercept[SecurityException] { ser.deserialize(bytes, 3, "").get }
+      intercept[RemoteDeploymentRefusedException] { ser.deserialize(bytes, 3, "").get }
       constructed.get should ===(false)
     }
   }
@@ -67,7 +66,7 @@ class DaemonMsgCreateSerializerAllowListSpec
       val bytes =
         ser.serialize(DaemonMsgCreate(Props(classOf[Producer], "x"), Deploy.local, "/remote/x", testActor)).get
       constructed.set(false)
-      intercept[NotAllowedClassRemoteDeploymentAttemptException] { ser.deserialize(bytes, 3, "").get }
+      intercept[RemoteDeploymentRefusedException] { ser.deserialize(bytes, 3, "").get }
       constructed.get should ===(false)
     }
     "deserialize allow-listed actor class" in {
