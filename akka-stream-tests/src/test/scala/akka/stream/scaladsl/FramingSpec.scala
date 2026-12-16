@@ -174,6 +174,26 @@ class FramingSpec extends StreamSpec {
       Await.result(result, 3.seconds.dilated) should ===(List(line, "next"))
     }
 
+    "find every frame after false delimiter starts in the middle of a line or split across chunks" in {
+      // "\r" or "ab" that is not followed by the rest of the delimiter is a false start
+      val cases =
+        List("\r\n" -> List("a\rb", "\r", "c\r\rd", "\r\re", "f"), "abc" -> List("xaby", "aab", "a", "ababx", "abab"))
+      for ((delimiter, lines) <- cases) {
+        val input = lines.map(_ + delimiter).mkString
+        // split into two chunks at every position, so that the delimiter and each false start
+        // also arrive split across two chunks
+        for (splitAt <- 1 until input.length) {
+          val (first, second) = input.splitAt(splitAt)
+          withClue(s"delimiter ${delimiter.toList}, split at $splitAt: ") {
+            Source(List(ByteString(first), ByteString(second)))
+              .via(simpleLines(delimiter, 100))
+              .runWith(Sink.seq)
+              .futureValue should ===(lines)
+          }
+        }
+      }
+    }
+
   }
 
   "Length field based framing" must {
