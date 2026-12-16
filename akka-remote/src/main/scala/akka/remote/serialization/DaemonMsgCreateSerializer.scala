@@ -174,9 +174,13 @@ private[akka] final class DaemonMsgCreateSerializer(val system: ExtendedActorSys
       import scala.jdk.CollectionConverters._
       val protoProps = proto.getProps
       // These settings are applied here, before the args are deserialized and the Props created.
-      // RemoteSystemDaemon and MessageDispatcher never see a refused protobuf DaemonMsgCreate.
+      // RemoteSystemDaemon and MessageDispatcher do not see a refused protobuf DaemonMsgCreate.
       if (untrustedMode) {
-        log.debug(LogMarker.Security, "does not accept deployments (untrusted) for [{}]", proto.getPath)
+        log.debug(
+          LogMarker.Security,
+          "does not accept deployments (untrusted) for [{}], class [{}]",
+          proto.getPath,
+          protoProps.getClazz)
         throw new RemoteDeploymentRefusedException
       }
       val actorClass = system.dynamicAccess.getClassFor[AnyRef](protoProps.getClazz).get
