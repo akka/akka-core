@@ -30,6 +30,7 @@ import akka.remote.artery.SystemMessageDelivery.SystemMessageEnvelope
 import akka.remote.artery.compress._
 import akka.remote.artery.compress.CompressionProtocol._
 import akka.remote.serialization.AbstractActorRefResolveCache
+import akka.remote.serialization.RemoteDeploymentRefusedException
 import akka.serialization.Serialization
 import akka.serialization.SerializationExtension
 import akka.serialization.Serializers
@@ -694,6 +695,7 @@ private[remote] class Deserializer(
           }
           push(out, envelopeWithMessage)
         } catch {
+          case _: RemoteDeploymentRefusedException => pull(in) // logged by the serializer
           case NonFatal(e) =>
             val from = envelope.association match {
               case OptionVal.Some(a) => a.remoteAddress
