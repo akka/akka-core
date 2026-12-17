@@ -292,7 +292,7 @@ object Framing {
             }
           } else {
             // possibleMatchPos was not actually a match
-            nextPossibleMatch += 1
+            nextPossibleMatch = possibleMatchPos + 1
             searchIndices()
           }
         }
