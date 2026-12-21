@@ -8,6 +8,7 @@ import java.nio.ByteOrder
 import java.util.concurrent.ThreadLocalRandom
 
 import scala.collection.immutable
+import scala.concurrent.Await
 import scala.concurrent.Future
 import scala.concurrent.duration._
 import scala.util.Random
@@ -19,6 +20,7 @@ import akka.stream.stage.GraphStage
 import akka.stream.testkit.StreamSpec
 import akka.stream.testkit.TestPublisher
 import akka.stream.testkit.TestSubscriber
+import akka.testkit.TestDuration
 import akka.util.ByteString
 import akka.util.ByteStringBuilder
 
@@ -159,6 +161,37 @@ class FramingSpec extends StreamSpec {
         .grouped(1000)
         .runWith(Sink.head)
         .futureValue should ===(List("I have no end"))
+    }
+
+    "not rescan the buffer after a partial delimiter match" in {
+      // a '\r' that is not followed by '\n' far into a line is a false start of the "\r\n" delimiter,
+      // it must not make the search start over byte by byte from the beginning of the line
+      val lineLength = 256 * 1024
+      val line = ("a" * lineLength) + "\rb"
+      val result =
+        Source.single(ByteString(line + "\r\nnext\r\n")).via(simpleLines("\r\n", lineLength + 10)).runWith(Sink.seq)
+
+      Await.result(result, 3.seconds.dilated) should ===(List(line, "next"))
+    }
+
+    "find every frame after false delimiter starts in the middle of a line or split across chunks" in {
+      // "\r" or "ab" that is not followed by the rest of the delimiter is a false start
+      val cases =
+        List("\r\n" -> List("a\rb", "\r", "c\r\rd", "\r\re", "f"), "abc" -> List("xaby", "aab", "a", "ababx", "abab"))
+      for ((delimiter, lines) <- cases) {
+        val input = lines.map(_ + delimiter).mkString
+        // split into two chunks at every position, so that the delimiter and each false start
+        // also arrive split across two chunks
+        for (splitAt <- 1 until input.length) {
+          val (first, second) = input.splitAt(splitAt)
+          withClue(s"delimiter ${delimiter.toList}, split at $splitAt: ") {
+            Source(List(ByteString(first), ByteString(second)))
+              .via(simpleLines(delimiter, 100))
+              .runWith(Sink.seq)
+              .futureValue should ===(lines)
+          }
+        }
+      }
     }
 
   }
