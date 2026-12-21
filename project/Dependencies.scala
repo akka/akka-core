@@ -85,20 +85,20 @@ object Dependencies {
     val jacksonScala = "com.fasterxml.jackson.module" %% "jackson-module-scala" % jacksonCoreVersion // ApacheV2
     val jacksonParameterNames = "com.fasterxml.jackson.module" % "jackson-module-parameter-names" % jacksonCoreVersion // ApacheV2
     val jacksonCbor = "com.fasterxml.jackson.dataformat" % "jackson-dataformat-cbor" % jacksonCoreVersion // ApacheV2
-    val lz4Java = "at.yawk.lz4" % "lz4-java" % "1.14.0" // ApacheV2
+    val lz4Java = "at.yawk.lz4" % "lz4-java" % "1.14.1" // ApacheV2
 
     val logback = "ch.qos.logback" % "logback-classic" % logbackVersion // EPL 1.0
   }
   object Docs {
     val sprayJson = "io.spray" %% "spray-json" % "1.3.6" % Test
-    val gson = "com.google.code.gson" % "gson" % "2.14.0" % Test
+    val gson = "com.google.code.gson" % "gson" % "2.15.0" % Test
   }
 
   object TestDependencies {
     val commonsMath = "org.apache.commons" % "commons-math" % "2.2" % Test // ApacheV2
 
     val commonsIo = "commons-io" % "commons-io" % "2.22.0" % Test // ApacheV2
-    val commonsCodec = "commons-codec" % "commons-codec" % "1.22.1" % Test // ApacheV2
+    val commonsCodec = "commons-codec" % "commons-codec" % "1.23.0" % Test // ApacheV2
     val junit = "junit" % "junit" % junitVersion % "test" // Common Public License 1.0
     val logback = Compile.logback % Test // EPL 1.0
 
