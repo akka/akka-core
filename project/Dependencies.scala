@@ -21,7 +21,7 @@ object Dependencies {
   // https://github.com/real-logic/aeron/blob/1.x.y/build.gradle
   // Note: 1.23+ is JDK 17 only so we cannot bump until we stop supporting JDK 11
   val agronaVersion = "1.22.0"
-  val nettyVersion = "4.2.18.Final"
+  val nettyVersion = "4.2.21.Final"
   val protobufJavaVersion = "3.25.5" // also sync with protocVersion in Protobuf.scala
   // https://github.com/qos-ch/logback/releases
   val logbackVersion = "1.6.6"
