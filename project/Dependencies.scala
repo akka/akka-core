@@ -26,7 +26,7 @@ object Dependencies {
   // https://github.com/qos-ch/logback/releases
   val logbackVersion = "1.6.6"
   // https://github.com/FasterXML/jackson/wiki/Jackson-Releases
-  val jacksonCoreVersion = "2.21.8"
+  val jacksonCoreVersion = "2.21.9"
   val jacksonAnnotationsVersion = "2.21"
   val jacksonDatabindVersion = jacksonCoreVersion
 
