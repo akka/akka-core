@@ -44,6 +44,13 @@ class ActorPathSpec extends AnyWordSpec with Matchers {
         Seq("user", "foo", "bar"))
     }
 
+    "include every element name in the hashCode" in {
+      val root = RootActorPath(Address("akka", "mysys"))
+      val paths = (1 to 1000).map(i => root / "user" / s"device-$i" / "interfaces" / "interface-1")
+      paths.map(_.hashCode).distinct.size should ===(paths.size)
+      (root / "user" / "a").hashCode should !==((root / "user" / "b").hashCode)
+    }
+
     "create correct toStringWithoutAddress" in {
       val a = Address("akka", "mysys")
       RootActorPath(a).toStringWithoutAddress should ===("/")
