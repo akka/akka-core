@@ -460,7 +460,7 @@ final class ChildActorPath private[akka] (val parent: ActorPath, val name: Strin
     @tailrec
     def rec(p: ActorPath, h: Int, c: Int, k: Int): Int = p match {
       case r: RootActorPath => extendHash(h, r.##, c, k)
-      case _                => rec(p.parent, extendHash(h, stringHash(name), c, k), nextMagicA(c), nextMagicB(k))
+      case _                => rec(p.parent, extendHash(h, stringHash(p.name), c, k), nextMagicA(c), nextMagicB(k))
     }
 
     finalizeHash(rec(this, startHash(42), startMagicA, startMagicB))
