@@ -138,7 +138,7 @@ object ConsistentHash {
     finalizeHash(h)
   }
 
-  private def hashFor(bytes: Array[Byte]): Int = MurmurHash.arrayHash(bytes)
+  private def hashFor(bytes: Array[Byte]): Int = MurmurHash.byteArrayHash(bytes)
 
   private def hashFor(string: String): Int = MurmurHash.stringHash(string)
 }

@@ -250,8 +250,8 @@ import akka.stream.stage._
   private[this] var queueTail: Int = 0
 
   private[this] var chaseCounter = 0 // the first events in preStart blocks should be not chased
-  private[this] var chasedPush: Connection = NoEvent
-  private[this] var chasedPull: Connection = NoEvent
+  private[this] var chasedPush: Connection = null
+  private[this] var chasedPull: Connection = null
   // Connections that are closed on both ends, waiting for their references to be dropped, see releaseDeadConnections
   private[this] var deadConnections: List[Connection] = Nil
 
@@ -399,13 +399,13 @@ import akka.stream.stage._
 
             // Abort chasing
             chaseCounter = 0
-            if (chasedPush ne NoEvent) {
+            if (chasedPush ne null) {
               enqueue(chasedPush)
-              chasedPush = NoEvent
+              chasedPush = null
             }
-            if (chasedPull ne NoEvent) {
+            if (chasedPull ne null) {
               enqueue(chasedPull)
-              chasedPull = NoEvent
+              chasedPull = null
             }
           }
         }
@@ -417,7 +417,7 @@ import akka.stream.stage._
          */
         try processEvent(connection)
         catch {
-          case NonFatal(e) => reportStageError(e)
+          case e if NonFatal(e) => reportStageError(e)
         }
         afterStageHasRun(activeStage)
 
@@ -445,30 +445,30 @@ import akka.stream.stage._
          */
 
         // Chasing PUSH events
-        while (chasedPush != NoEvent) {
+        while (chasedPush ne null) {
           val connection = chasedPush
-          chasedPush = NoEvent
+          chasedPush = null
           try processPush(connection)
           catch {
-            case NonFatal(e) => reportStageError(e)
+            case e if NonFatal(e) => reportStageError(e)
           }
           afterStageHasRun(activeStage)
         }
 
         // Chasing PULL events
-        while (chasedPull != NoEvent) {
+        while (chasedPull ne null) {
           val connection = chasedPull
-          chasedPull = NoEvent
+          chasedPull = null
           try processPull(connection)
           catch {
-            case NonFatal(e) => reportStageError(e)
+            case e if NonFatal(e) => reportStageError(e)
           }
           afterStageHasRun(activeStage)
         }
 
-        if (chasedPush != NoEvent) {
+        if (chasedPush ne null) {
           enqueue(chasedPush)
-          chasedPush = NoEvent
+          chasedPush = null
         }
 
       }
@@ -592,7 +592,7 @@ import akka.stream.stage._
       eventQueue(idx) = ev
     }
     val elem = eventQueue(idx)
-    eventQueue(idx) = NoEvent
+    eventQueue(idx) = null
     queueHead += 1
     elem
   }
@@ -660,8 +660,8 @@ import akka.stream.stage._
         (connections(connection.id) ne null)) {
       // complete already aborts a chase, fail and cancel only do so when the connection was still open, and a
       // chased event would be delivered to a closed port
-      if (chasedPush eq connection) chasedPush = NoEvent
-      if (chasedPull eq connection) chasedPull = NoEvent
+      if (chasedPush eq connection) chasedPush = null
+      if (chasedPull eq connection) chasedPull = null
       connections(connection.id) = null
       deadConnections = connection :: deadConnections
     }
@@ -687,14 +687,14 @@ import akka.stream.stage._
     }
 
   private[stream] def chasePush(connection: Connection): Unit = {
-    if (chaseCounter > 0 && chasedPush == NoEvent) {
+    if (chaseCounter > 0 && (chasedPush eq null)) {
       chaseCounter -= 1
       chasedPush = connection
     } else enqueue(connection)
   }
 
   private[stream] def chasePull(connection: Connection): Unit = {
-    if (chaseCounter > 0 && chasedPull == NoEvent) {
+    if (chaseCounter > 0 && (chasedPull eq null)) {
       chaseCounter -= 1
       chasedPull = connection
     } else enqueue(connection)
@@ -706,8 +706,8 @@ import akka.stream.stage._
     connection.portState = currentState | OutClosed
 
     // Push-Close needs special treatment, cannot be chased, convert back to ordinary event
-    if (chasedPush == connection) {
-      chasedPush = NoEvent
+    if (chasedPush eq connection) {
+      chasedPush = null
       enqueue(connection)
     } else if ((currentState & (InClosed | Pushing | Pulling | OutClosed)) == 0) enqueue(connection)
 
@@ -727,7 +727,7 @@ import akka.stream.stage._
       else if (chasedPush eq connection) {
         // Abort chasing so Failure is not lost (chasing does NOT decode the event but assumes it to be a PUSH
         // but we just changed the event!)
-        chasedPush = NoEvent
+        chasedPush = null
         enqueue(connection)
       }
     }
@@ -746,7 +746,7 @@ import akka.stream.stage._
       else if (chasedPull eq connection) {
         // Abort chasing so Cancel is not lost (chasing does NOT decode the event but assumes it to be a PULL
         // but we just changed the event!)
-        chasedPull = NoEvent
+        chasedPull = null
         enqueue(connection)
       }
     }

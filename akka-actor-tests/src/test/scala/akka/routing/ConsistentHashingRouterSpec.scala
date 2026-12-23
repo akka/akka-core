@@ -109,6 +109,24 @@ class ConsistentHashingRouterSpec
       router2 ! ConsistentHashableEnvelope(message = "CC", hashKey = MsgKey("c"))
       expectMsg(destinationC)
     }
+
+    "compute identical byteArrayHash as specialized MurmurHash.arrayHash" in {
+      val samples: Seq[Array[Byte]] = Seq(
+        Array.emptyByteArray,
+        Array[Byte](0),
+        Array[Byte](1, 2, 3, 4),
+        Array[Byte](Byte.MinValue, -1, 0, 1, Byte.MaxValue),
+        (Byte.MinValue to Byte.MaxValue).map(_.toByte).toArray)
+
+      samples.foreach { bytes =>
+        MurmurHash.byteArrayHash(bytes) should ===(MurmurHash.arrayHash(bytes))
+      }
+
+      val ring = ConsistentHash(Seq("a", "b", "c", "d"), virtualNodesFactor = 10)
+      samples.foreach { bytes =>
+        ring.nodeFor(bytes) should ===(ring.nodeFor(bytes.clone()))
+      }
+    }
   }
 
 }
