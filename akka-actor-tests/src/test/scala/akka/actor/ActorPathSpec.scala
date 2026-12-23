@@ -7,6 +7,8 @@ package akka.actor
 import java.io.{ ByteArrayInputStream, ByteArrayOutputStream, ObjectInputStream, ObjectOutputStream }
 import java.net.MalformedURLException
 
+import scala.annotation.nowarn
+
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
 
@@ -127,8 +129,11 @@ class ActorPathSpec extends AnyWordSpec with Matchers {
         Address("akka", "other-sys", "localhost", 0))
 
       addresses.foreach { addr =>
+        @nowarn("msg=deprecated")
+        val expected = scala.util.hashing.MurmurHash3.productHash(addr)
         val h1 = addr.hashCode
         val h2 = addr.hashCode
+        h1 should ===(expected)
         h1 should ===(h2)
         h1 should ===(addr.copy().hashCode)
 
@@ -143,6 +148,8 @@ class ActorPathSpec extends AnyWordSpec with Matchers {
         deserialized should ===(addr)
         deserialized.hashCode should ===(h1)
       }
+
+      addresses.map(_.hashCode).distinct.size should ===(addresses.size)
     }
   }
 }

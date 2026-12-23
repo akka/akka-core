@@ -147,19 +147,11 @@ abstract class ActorSelection extends Serializable {
     case _                 => false
   }
 
-  // Cached hashCode (plain transient Int rather than lazy val to avoid boxing Int in Scala 3's LazyVals)
-  @transient private[this] var _hashCode: Int = 0
-
-  override def hashCode: Int = {
-    var h = _hashCode
-    if (h == 0) {
-      import MurmurHash._
-      h = startHash(anchor.##)
-      h = extendHash(h, path.##, startMagicA, startMagicB)
-      h = finalizeHash(h)
-      _hashCode = h
-    }
-    h
+  override lazy val hashCode: Int = {
+    import MurmurHash._
+    var h = startHash(anchor.##)
+    h = extendHash(h, path.##, startMagicA, startMagicB)
+    finalizeHash(h)
   }
 }
 

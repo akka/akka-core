@@ -23,8 +23,6 @@ import java.lang.Integer.{ rotateLeft => rotl }
 
 import scala.annotation.nowarn
 
-import akka.annotation.InternalApi
-
 /**
  * An object designed to generate well-distributed non-cryptographic
  *  hashes.  It is designed to hash a collection of integers; along with
@@ -103,24 +101,6 @@ object MurmurHash {
     var j = 0
     while (j < a.length) {
       h = extendHash(h, a(j).##, c, k)
-      c = nextMagicA(c)
-      k = nextMagicB(k)
-      j += 1
-    }
-    finalizeHash(h)
-  }
-
-  /**
-   * INTERNAL API
-   * Specialized equivalent of `arrayHash(a: Array[Byte])` to avoid `@specialized` erasure in Scala 3.
-   */
-  @InternalApi private[routing] def byteArrayHash(a: Array[Byte]): Int = {
-    var h = startHash(a.length * seedArray)
-    var c = hiddenMagicA
-    var k = hiddenMagicB
-    var j = 0
-    while (j < a.length) {
-      h = extendHash(h, a(j).toInt, c, k)
       c = nextMagicA(c)
       k = nextMagicB(k)
       j += 1
