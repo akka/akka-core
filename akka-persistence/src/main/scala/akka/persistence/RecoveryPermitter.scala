@@ -65,6 +65,7 @@ import akka.util.MessageBuffer
           pendingBuffer.append(RequestRecoveryPermit, ref)
           pending += ref
           maxPendingStats = math.max(maxPendingStats, pendingBuffer.size)
+          instrumentation.recoveryPermitterStatus(self, maxPermits, granted.size, pendingBuffer.size)
         } else {
           recoveryPermitGranted(ref)
         }

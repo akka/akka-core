@@ -10,6 +10,7 @@ import scala.util.control.NoStackTrace
 import com.typesafe.config.ConfigFactory
 
 import akka.actor._
+import akka.persistence.telemetry.EmptyRecoveryPermitterInstrumentation
 import akka.testkit.{ EventFilter, ImplicitSender, TestEvent }
 import akka.testkit.TestActors
 import akka.testkit.TestProbe
@@ -42,11 +43,25 @@ object RecoveryPermitterSpec {
     }
   }
 
+  final case class PermitterStatus(permitter: ActorRef, maxPermits: Int, usedPermits: Int, pendingActors: Int)
+
+  class TestInstrumentation(system: ActorSystem) extends EmptyRecoveryPermitterInstrumentation(system) {
+    override def recoveryPermitterStatus(
+        recoveryPermitter: ActorRef,
+        maxPermits: Int,
+        usedPermits: Int,
+        pendingActors: Int): Unit =
+      system.eventStream.publish(PermitterStatus(recoveryPermitter, maxPermits, usedPermits, pendingActors))
+  }
+
 }
 
 class RecoveryPermitterSpec
     extends PersistenceSpec(ConfigFactory.parseString("""
     akka.persistence.max-concurrent-recoveries = 3
+    akka.persistence.telemetry.recovery-permitter.instrumentations = [
+      "akka.persistence.RecoveryPermitterSpec$TestInstrumentation"
+    ]
     akka.persistence.journal.plugin = "akka.persistence.journal.inmem"
     akka.actor.warn-about-java-serializer-usage = off
     small-stash-mailbox {
@@ -374,6 +389,36 @@ class RecoveryPermitterSpec
       returnPermit(permitter, p3)
       returnPermit(permitter, p5)
       expectFreePermits(permitter, 3)
+    }
+
+    "report status when actors start and stop waiting" in {
+      val permitter = newPermitter()
+      val statusProbe = TestProbe()
+      statusProbe.ignoreMsg { case status: PermitterStatus => status.permitter != permitter }
+      system.eventStream.subscribe(statusProbe.ref, classOf[PermitterStatus])
+      def expectStatus(usedPermits: Int, pendingActors: Int): Unit =
+        statusProbe.expectMsg(PermitterStatus(permitter, 3, usedPermits, pendingActors))
+
+      val p1, p2, p3, p4, p5 = TestProbe()
+      requestPermit(permitter, p1)
+      expectStatus(usedPermits = 1, pendingActors = 0)
+      requestPermit(permitter, p2)
+      expectStatus(usedPermits = 2, pendingActors = 0)
+      requestPermit(permitter, p3)
+      expectStatus(usedPermits = 3, pendingActors = 0)
+
+      permitter.tell(RequestRecoveryPermit, p4.ref)
+      expectStatus(usedPermits = 3, pendingActors = 1)
+      val actor = system.actorOf(TestActors.forwardActorProps(p5.ref))
+      permitter.tell(RequestRecoveryPermit, actor)
+      expectStatus(usedPermits = 3, pendingActors = 2)
+
+      actor ! PoisonPill
+      expectStatus(usedPermits = 3, pendingActors = 1)
+
+      returnPermit(permitter, p1)
+      p4.expectMsg(RecoveryPermitGranted)
+      expectStatus(usedPermits = 3, pendingActors = 0)
     }
   }
 
