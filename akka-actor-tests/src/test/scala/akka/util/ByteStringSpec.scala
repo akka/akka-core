@@ -1411,5 +1411,19 @@ class ByteStringSpec extends AnyWordSpec with Matchers with Checkers {
       builder ++= Seq[Byte](1, 2, 3)
       builder.result() shouldEqual ByteString(1, 2, 3)
     }
+
+    "accept a size hint smaller than what it already holds" in {
+      val buffered = ByteString.newBuilder
+      buffered.putBytes(Array[Byte](1, 2, 3, 4))
+      buffered.sizeHint(2)
+      buffered.putByte(5)
+      buffered.result() shouldEqual ByteString(1, 2, 3, 4, 5)
+
+      val appended = ByteString.newBuilder
+      appended ++= ByteString(1, 2, 3, 4)
+      appended.sizeHint(2)
+      appended.putByte(5)
+      appended.result() shouldEqual ByteString(1, 2, 3, 4, 5)
+    }
   }
 }
