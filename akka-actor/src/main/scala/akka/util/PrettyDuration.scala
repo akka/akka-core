@@ -52,7 +52,8 @@ private[akka] object PrettyDuration {
     }
 
     def chooseUnit(nanos: Long): TimeUnit = {
-      val d = nanos.nanos
+      // FiniteDuration never holds Long.MinValue nanos, so math.abs can't overflow here
+      val d = math.abs(nanos).nanos
 
       if (d.toDays > 0) DAYS
       else if (d.toHours > 0) HOURS

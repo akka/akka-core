@@ -46,5 +46,14 @@ class PrettyDurationSpec extends AnyWordSpec with Matchers {
     "work with undefined" in {
       Duration.Undefined.pretty should include("undefined")
     }
+
+    "print negative durations in the same unit as positive ones" in {
+      cases.foreach {
+        case (d, expectedValue) =>
+          (-d).pretty should ===(s"-$expectedValue")
+      }
+      (-5).seconds.pretty(includeNanos = true) should ===("-5.000 s (-5000000000 ns)")
+      Duration.fromNanos(-Long.MaxValue).pretty should ===("-1.068e+05 d")
+    }
   }
 }
