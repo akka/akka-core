@@ -51,6 +51,7 @@ private[persistence] object Eventsourced {
  *
  * Scala API and implementation details of [[PersistentActor]] and [[AbstractPersistentActor]].
  */
+@InternalApi
 private[persistence] trait Eventsourced
     extends Snapshotter
     with PersistenceStash

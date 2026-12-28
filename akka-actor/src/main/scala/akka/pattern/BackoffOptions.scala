@@ -436,11 +436,13 @@ private final case class BackoffOnFailureOptionsImpl[T](
   }
 }
 
+/** INTERNAL API */
 @InternalApi
 private[akka] sealed trait BackoffReset
 private[akka] case object ManualReset extends BackoffReset
 private[akka] final case class AutoReset(resetBackoff: FiniteDuration) extends BackoffReset
 
+/** INTERNAL API */
 @InternalApi
 private[akka] sealed trait HandlingWhileStopped
 private[akka] case object ForwardDeathLetters extends HandlingWhileStopped

@@ -6,7 +6,7 @@ package akka.stream
 
 import scala.concurrent.duration._
 
-import akka.annotation.DoNotInherit
+import akka.annotation.{ DoNotInherit, InternalApi }
 
 /**
  * Settings specific to [[SourceRef]] and [[SinkRef]].
@@ -14,10 +14,18 @@ import akka.annotation.DoNotInherit
  */
 @DoNotInherit
 trait StreamRefSettings {
-  private[akka] def bufferCapacity: Int
-  private[akka] def demandRedeliveryInterval: FiniteDuration
-  private[akka] def subscriptionTimeout: FiniteDuration
-  private[akka] def finalTerminationSignalDeadline: FiniteDuration
+
+  /** INTERNAL API */
+  @InternalApi private[akka] def bufferCapacity: Int
+
+  /** INTERNAL API */
+  @InternalApi private[akka] def demandRedeliveryInterval: FiniteDuration
+
+  /** INTERNAL API */
+  @InternalApi private[akka] def subscriptionTimeout: FiniteDuration
+
+  /** INTERNAL API */
+  @InternalApi private[akka] def finalTerminationSignalDeadline: FiniteDuration
 
   def withBufferCapacity(value: Int): StreamRefSettings
   def withDemandRedeliveryInterval(value: FiniteDuration): StreamRefSettings

@@ -1,0 +1,8 @@
+# Changes to internal classes that sbt-mima-plugin 1.2 checks because they are reachable from public API
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.dispatch.Mailbox.exec()Boolean")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.dispatch.Mailbox.getRawResult()Unit")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.dispatch.Mailbox.setRawResult(scala.runtime.BoxedUnit)Unit")
+ProblemFilters.exclude[MissingTypesProblem]("akka.actor.ActorRefWithCell")
+ProblemFilters.exclude[MissingTypesProblem]("akka.actor.InternalActorRef")
+ProblemFilters.exclude[MissingTypesProblem]("akka.actor.LocalActorRef")
+ProblemFilters.exclude[MissingTypesProblem]("akka.dispatch.Mailbox")

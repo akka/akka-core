@@ -7,6 +7,7 @@ package akka.persistence.query
 import java.time.Instant
 import java.util.UUID
 
+import akka.annotation.InternalApi
 import akka.util.UUIDComparator
 
 object Offset {
@@ -96,7 +97,10 @@ object TimestampOffset {
  * @param seen
  *   List of sequence nrs for every persistence id seen at this timestamp
  */
-final class TimestampOffset private (val timestamp: Instant, val readTimestamp: Instant, val seen: Map[String, Long])
+final class TimestampOffset @InternalApi private (
+    val timestamp: Instant,
+    val readTimestamp: Instant,
+    val seen: Map[String, Long])
     extends Offset {
 
   /** Java API */

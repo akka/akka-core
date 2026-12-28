@@ -16,6 +16,7 @@ import scala.util.control.NonFatal
 import com.typesafe.config.Config
 
 import akka.actor.{ ActorCell, ActorRef, ActorSystem, DeadLetter, InternalActorRef }
+import akka.annotation.InternalApi
 import akka.annotation.InternalStableApi
 import akka.dispatch.sysmsg._
 import akka.event.Logging.Error
@@ -55,6 +56,7 @@ private[akka] object Mailbox {
  *
  * INTERNAL API
  */
+@InternalApi
 private[akka] abstract class Mailbox(val messageQueue: MessageQueue) extends SystemMessageQueue with Runnable {
 
   import Mailbox._

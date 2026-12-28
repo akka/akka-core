@@ -80,7 +80,7 @@ object ActorMaterializerSettings {
  * This class describes the configurable properties of the materializer.
  * Please refer to the `withX` methods for descriptions of the individual settings.
  *
- * The constructor is not public API.
+ * The constructor and the `private[akka]` fields are INTERNAL API.
  */
 final class ActorMaterializerSettings @InternalApi private (
     /*
@@ -89,20 +89,20 @@ final class ActorMaterializerSettings @InternalApi private (
      * since these settings allow for overriding using [[Attributes]]. They must always be gotten from the effective
      * attributes.
      */
-    private[akka] val initialInputBufferSize: Int,
-    private[akka] val maxInputBufferSize: Int,
-    private[akka] val dispatcher: String,
-    private[akka] val supervisionDecider: Supervision.Decider,
+    @InternalApi private[akka] val initialInputBufferSize: Int,
+    @InternalApi private[akka] val maxInputBufferSize: Int,
+    @InternalApi private[akka] val dispatcher: String,
+    @InternalApi private[akka] val supervisionDecider: Supervision.Decider,
     val subscriptionTimeoutSettings: StreamSubscriptionTimeoutSettings,
-    private[akka] val debugLogging: Boolean,
-    private[akka] val outputBurstLimit: Int,
-    private[akka] val fuzzingMode: Boolean,
-    private[akka] val autoFusing: Boolean,
-    private[akka] val maxFixedBufferSize: Int,
-    private[akka] val syncProcessingLimit: Int,
+    @InternalApi private[akka] val debugLogging: Boolean,
+    @InternalApi private[akka] val outputBurstLimit: Int,
+    @InternalApi private[akka] val fuzzingMode: Boolean,
+    @InternalApi private[akka] val autoFusing: Boolean,
+    @InternalApi private[akka] val maxFixedBufferSize: Int,
+    @InternalApi private[akka] val syncProcessingLimit: Int,
     val ioSettings: IOSettings,
     val streamRefSettings: StreamRefSettings,
-    private[akka] val blockingIoDispatcher: String) {
+    @InternalApi private[akka] val blockingIoDispatcher: String) {
 
   require(initialInputBufferSize > 0, "initialInputBufferSize must be > 0")
   require(syncProcessingLimit > 0, "syncProcessingLimit must be > 0")
@@ -236,7 +236,10 @@ object IOSettings {
 
 }
 
-final class IOSettings private (private[akka] val tcpWriteBufferSize: Int, val coalesceWrites: Int) {
+/**
+ * @param tcpWriteBufferSize INTERNAL API
+ */
+final class IOSettings private (@InternalApi private[akka] val tcpWriteBufferSize: Int, val coalesceWrites: Int) {
 
   def withTcpWriteBufferSize(value: Int): IOSettings = copy(tcpWriteBufferSize = value)
 
@@ -298,10 +301,13 @@ object StreamSubscriptionTimeoutSettings {
 /**
  * Leaked publishers and subscribers are cleaned up when they are not used within a given
  * deadline, configured by [[StreamSubscriptionTimeoutSettings]].
+ *
+ * @param mode INTERNAL API
+ * @param timeout INTERNAL API
  */
 final class StreamSubscriptionTimeoutSettings(
-    private[akka] val mode: StreamSubscriptionTimeoutTerminationMode,
-    private[akka] val timeout: FiniteDuration) {
+    @InternalApi private[akka] val mode: StreamSubscriptionTimeoutTerminationMode,
+    @InternalApi private[akka] val timeout: FiniteDuration) {
   override def equals(other: Any): Boolean = other match {
     case s: StreamSubscriptionTimeoutSettings => s.mode == mode && s.timeout == timeout
     case _                                    => false
