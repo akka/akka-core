@@ -4,7 +4,10 @@
 
 package akka.actor
 
+import java.io.{ ByteArrayInputStream, ByteArrayOutputStream, ObjectInputStream, ObjectOutputStream }
 import java.net.MalformedURLException
+
+import scala.annotation.nowarn
 
 import org.scalatest.matchers.should.Matchers
 import org.scalatest.wordspec.AnyWordSpec
@@ -135,6 +138,36 @@ class ActorPathSpec extends AnyWordSpec with Matchers {
 
       intercept[IllegalArgumentException](Address("akka", "sys", "in_valid", 0).checkHostCharacters())
       intercept[IllegalArgumentException](Address("akka", "sys", "invalid._org", 0).checkHostCharacters())
+    }
+
+    "preserve Address hashCode across repeated calls and Java serialization" in {
+      val addresses = Seq(
+        Address("akka", "sys"),
+        Address("akka", "sys", "10.0.0.1", 25520),
+        Address("akka", "other-sys", "localhost", 0))
+
+      addresses.foreach { addr =>
+        @nowarn("msg=deprecated")
+        val expected = scala.util.hashing.MurmurHash3.productHash(addr)
+        val h1 = addr.hashCode
+        val h2 = addr.hashCode
+        h1 should ===(expected)
+        h1 should ===(h2)
+        h1 should ===(addr.copy().hashCode)
+
+        val baos = new ByteArrayOutputStream()
+        val oos = new ObjectOutputStream(baos)
+        oos.writeObject(addr)
+        oos.close()
+        val ois = new ObjectInputStream(new ByteArrayInputStream(baos.toByteArray))
+        val deserialized = ois.readObject().asInstanceOf[Address]
+        ois.close()
+
+        deserialized should ===(addr)
+        deserialized.hashCode should ===(h1)
+      }
+
+      addresses.map(_.hashCode).distinct.size should ===(addresses.size)
     }
   }
 }

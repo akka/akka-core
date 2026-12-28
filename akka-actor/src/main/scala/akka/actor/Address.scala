@@ -65,9 +65,18 @@ final case class Address private[akka] (protocol: String, system: String, host: 
    * entity.
    */
   def hasGlobalScope: Boolean = host.isDefined
-  // store hashCode
+  // Cached hashCode (plain transient Int rather than lazy val to avoid boxing Int in Scala 3's LazyVals)
+  @transient private[this] var _hashCode: Int = 0
+
   @nowarn("msg=deprecated")
-  @transient override lazy val hashCode: Int = scala.util.hashing.MurmurHash3.productHash(this)
+  override def hashCode: Int = {
+    var h = _hashCode
+    if (h == 0) {
+      h = scala.util.hashing.MurmurHash3.productHash(this)
+      _hashCode = h
+    }
+    h
+  }
 
   /**
    * Returns the canonical String representation of this Address formatted as:
