@@ -1100,7 +1100,9 @@ final class ByteStringBuilder extends Builder[Byte, ByteString] {
   def length: Int = _length
 
   override def sizeHint(len: Int): Unit = {
-    resizeTemp(len - (_length - _tempLength))
+    // only ever grow the temp buffer, a hint below what is already buffered must not shrink it
+    val tempSize = len - (_length - _tempLength)
+    if (tempSize > _tempCapacity) resizeTemp(tempSize)
   }
 
   private def clearTemp(): Unit = {
