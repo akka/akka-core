@@ -129,6 +129,7 @@ public class DeviceGroupQuery extends AbstractBehavior<DeviceGroupQuery.Command>
     stillWaiting.clear();
     return respondWhenAllCollected();
   }
+
   // #query-state
 
   // #query-collect-reply

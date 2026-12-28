@@ -29,6 +29,7 @@ public class DeviceTest extends JUnitSuite {
     assertEquals(42L, response.requestId);
     assertEquals(Optional.empty(), response.value);
   }
+
   // #device-read-test
 
   // #device-write-read-test

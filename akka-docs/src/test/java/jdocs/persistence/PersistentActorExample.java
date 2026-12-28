@@ -114,6 +114,7 @@ class ExamplePersistentActor extends AbstractPersistentActor {
         .build();
   }
 }
+
 // #persistent-actor-example
 
 public class PersistentActorExample {

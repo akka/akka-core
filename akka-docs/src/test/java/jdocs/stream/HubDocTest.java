@@ -176,6 +176,7 @@ public class HubDocTest extends AbstractJavaTest {
       return info.consumerIdByIdx((int) (i % info.size()));
     }
   }
+
   // #partition-hub-stateful-function
 
   @Test

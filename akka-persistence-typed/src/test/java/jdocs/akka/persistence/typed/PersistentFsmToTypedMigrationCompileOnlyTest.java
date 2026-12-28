@@ -45,6 +45,7 @@ public class PersistentFsmToTypedMigrationCompileOnlyTest {
   private enum Timeout implements Command {
     INSTANCE
   }
+
   // #commands
 
   // #state
@@ -79,6 +80,7 @@ public class PersistentFsmToTypedMigrationCompileOnlyTest {
       super(cart);
     }
   }
+
   // #state
 
   // #event-adapter
@@ -152,6 +154,7 @@ public class PersistentFsmToTypedMigrationCompileOnlyTest {
       builder.forAnyState().onCommand(GetCurrentCart.class, this::getCurrentCart);
       return builder.build();
     }
+
     // #command-handler
 
     private Effect<DomainEvent, State> addItem(AddItem item) {
@@ -206,6 +209,7 @@ public class PersistentFsmToTypedMigrationCompileOnlyTest {
 
       return eventHandlerBuilder.build();
     }
+
     // #event-handler
 
     @Override
@@ -226,6 +230,7 @@ public class PersistentFsmToTypedMigrationCompileOnlyTest {
               })
           .build();
     }
+
     // #signal-handler
 
     // #snapshot-adapter

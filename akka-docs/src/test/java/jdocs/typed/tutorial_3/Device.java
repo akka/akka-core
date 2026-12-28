@@ -39,6 +39,7 @@ public class Device extends AbstractBehavior<Device.Command> {
       this.requestId = requestId;
     }
   }
+
   // #write-protocol
 
   public static final class ReadTemperature implements Command {

@@ -45,6 +45,7 @@ interface FSMDocTest {
         this.obj = obj;
       }
     }
+
     // #simple-events
 
     // #storing-state
@@ -122,6 +123,7 @@ interface FSMDocTest {
       }
       // #storing-state
     }
+
     // #storing-state
 
     // #simple-state

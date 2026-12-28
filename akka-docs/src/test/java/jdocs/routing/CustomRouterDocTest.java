@@ -64,6 +64,7 @@ public class CustomRouterDocTest extends AbstractJavaTest {
       return new SeveralRoutees(targets);
     }
   }
+
   // #routing-logic
 
   public

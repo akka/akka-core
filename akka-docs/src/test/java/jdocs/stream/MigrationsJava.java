@@ -11,6 +11,7 @@ import akka.japi.Pair;
 import akka.stream.javadsl.*;
 // #asPublisher-import
 import static akka.stream.javadsl.AsPublisher.*;
+
 // #asPublisher-import
 
 public class MigrationsJava {

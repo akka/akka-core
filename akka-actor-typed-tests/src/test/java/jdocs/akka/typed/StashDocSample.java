@@ -23,6 +23,7 @@ interface StashDocSample {
 
     CompletionStage<String> load(String id);
   }
+
   // #db
 
   // #stashing

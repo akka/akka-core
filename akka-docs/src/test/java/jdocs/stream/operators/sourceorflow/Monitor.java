@@ -35,6 +35,7 @@ public class Monitor {
       System.out.println("Stream completed already");
     }
   }
+
   // #monitor
 
   public static void main(String[] args)

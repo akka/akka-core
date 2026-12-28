@@ -54,6 +54,7 @@ public class ClassicWatchingTypedTest extends JUnitSuite {
           .build();
     }
   }
+
   // #classic-watch
 
   // #typed
@@ -81,6 +82,7 @@ public class ClassicWatchingTypedTest extends JUnitSuite {
           .build();
     }
   }
+
   // #typed
 
   @Test

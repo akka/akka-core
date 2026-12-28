@@ -35,7 +35,7 @@ public class BehaviorBuilderTest extends JUnitSuite {
     }
   }
 
-  static final class MyList<T> extends ArrayList<T> implements Message {};
+  static final class MyList<T> extends ArrayList<T> implements Message {}
 
   public void shouldCompile() {
     Behavior<Message> b =
@@ -142,9 +142,9 @@ public class BehaviorBuilderTest extends JUnitSuite {
     probe.expectMessage("message");
   }
 
-  interface CounterMessage {};
+  interface CounterMessage {}
 
-  static final class Increase implements CounterMessage {};
+  static final class Increase implements CounterMessage {}
 
   static final class Get implements CounterMessage {
     final ActorRef<Got> sender;
@@ -152,7 +152,7 @@ public class BehaviorBuilderTest extends JUnitSuite {
     public Get(ActorRef<Got> sender) {
       this.sender = sender;
     }
-  };
+  }
 
   static final class Got {
     final int n;

@@ -240,6 +240,7 @@ public class CompositionDocTest extends AbstractJavaTest {
       return rest.first().thenApply(c -> new MyClass(p, c));
     }
   }
+
   // #mat-combine-4a
 
   @Test

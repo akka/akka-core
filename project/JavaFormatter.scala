@@ -4,7 +4,7 @@
 
 import akka.AkkaBuild.CliOptions
 import akka.ProjectFileIgnoreSupport
-import com.lightbend.sbt.JavaFormatterPlugin
+import com.github.sbt.JavaFormatterPlugin
 import sbt.{ AutoPlugin, PluginTrigger, Plugins }
 
 object JavaFormatter extends AutoPlugin {
@@ -32,5 +32,10 @@ object JavaFormatter extends AutoPlugin {
         val simpleFileFilter = new SimpleFileFilter(file => ignoreSupport.isIgnoredByFileOrPackages(file))
         simpleFileFilter || (javafmt / excludeFilter).value
       },
+      // import changes would break doc snippets that show imports
+      javafmtSortImports := false,
+      javafmtRemoveUnusedImports := false,
+      javafmtReflowLongStrings := false,
+      javafmtReorderModifiers := false,
       javafmtOnCompile := formatOnCompile)
 }

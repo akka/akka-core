@@ -33,6 +33,7 @@ public class DeviceGroup extends AbstractBehavior<DeviceGroup.Command> {
       this.deviceId = deviceId;
     }
   }
+
   // #device-terminated
 
   public static Behavior<Command> create(String groupId) {
@@ -83,6 +84,7 @@ public class DeviceGroup extends AbstractBehavior<DeviceGroup.Command> {
     r.replyTo.tell(new DeviceManager.ReplyDeviceList(r.requestId, deviceIdToActor.keySet()));
     return this;
   }
+
   // #device-group-remove
 
   private DeviceGroup onTerminated(DeviceTerminated t) {
@@ -90,6 +92,7 @@ public class DeviceGroup extends AbstractBehavior<DeviceGroup.Command> {
     deviceIdToActor.remove(t.deviceId);
     return this;
   }
+
   // #device-group-register
 
   @Override

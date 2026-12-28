@@ -94,6 +94,7 @@ public class RecipeDigest extends RecipeTest {
       };
     }
   }
+
   // #calculating-digest
 
   @Test

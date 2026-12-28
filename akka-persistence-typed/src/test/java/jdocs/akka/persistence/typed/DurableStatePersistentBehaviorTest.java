@@ -108,6 +108,7 @@ public class DurableStatePersistentBehaviorTest {
       public enum Delete implements Command<Void> {
         INSTANCE
       }
+
       // #command
 
       // #state
@@ -122,6 +123,7 @@ public class DurableStatePersistentBehaviorTest {
           return value;
         }
       }
+
       // #state
 
       // #behavior
@@ -152,8 +154,7 @@ public class DurableStatePersistentBehaviorTest {
                 (state, command) -> Effect().persist(new State(state.get() + command.value)))
             .onCommand(
                 GetValue.class, (state, command) -> Effect().reply(command.replyTo, state.get()))
-            .onCommand(
-                Delete.class, (state, command) -> Effect().delete())
+            .onCommand(Delete.class, (state, command) -> Effect().delete())
             .build();
       }
       // #command-handler
@@ -239,6 +240,7 @@ public class DurableStatePersistentBehaviorTest {
       interface Command {}
 
       public static class State {}
+
       // #actor-context
 
       public static Behavior<Command> create(PersistenceId persistenceId) {
@@ -284,6 +286,7 @@ public class DurableStatePersistentBehaviorTest {
       interface Command {}
 
       public static class State {}
+
       // #supervision
 
       public static Behavior<Command> create(PersistenceId persistenceId) {
@@ -332,6 +335,7 @@ public class DurableStatePersistentBehaviorTest {
       interface Command {}
 
       public static class State {}
+
       // #wrapPersistentBehavior
 
       public static Behavior<Command> create(PersistenceId persistenceId) {
@@ -371,7 +375,7 @@ public class DurableStatePersistentBehaviorTest {
 
     // #changeHandler
     public class MyPersistentBehavior
-      extends DurableStateBehavior<MyPersistentBehavior.Command, MyPersistentBehavior.State> {
+        extends DurableStateBehavior<MyPersistentBehavior.Command, MyPersistentBehavior.State> {
 
       // #changeHandler
 
@@ -430,7 +434,6 @@ public class DurableStatePersistentBehaviorTest {
         }
       }
 
-
       @Override
       public ChangeEventHandler<Command, State, ChangeEvent> changeEventHandler() {
         return new ChangeEventHandler<>() {
@@ -452,7 +455,6 @@ public class DurableStatePersistentBehaviorTest {
       }
 
       // #changeHandler
-
 
     }
     // #changeHandler

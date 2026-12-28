@@ -31,6 +31,7 @@ import static org.junit.Assert.assertEquals;
 import static jdocs.akka.typed.AggregatorTest.IllustrateUsage.Hotel1;
 import static jdocs.akka.typed.AggregatorTest.IllustrateUsage.Hotel2;
 import static jdocs.akka.typed.AggregatorTest.IllustrateUsage.HotelCustomer;
+
 // format: ON
 
 public class AggregatorTest extends JUnitSuite {

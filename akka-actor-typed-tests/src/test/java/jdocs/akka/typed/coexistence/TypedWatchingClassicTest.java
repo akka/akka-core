@@ -73,6 +73,7 @@ public class TypedWatchingClassicTest extends JUnitSuite {
       return this;
     }
   }
+
   // #typed
 
   // #classic
@@ -90,6 +91,7 @@ public class TypedWatchingClassicTest extends JUnitSuite {
       message.replyTo.tell(Typed.Pong.INSTANCE);
     }
   }
+
   // #classic
 
   @Test

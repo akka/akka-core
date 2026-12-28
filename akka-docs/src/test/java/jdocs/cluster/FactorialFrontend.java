@@ -74,6 +74,7 @@ public class FactorialFrontend extends AbstractActor {
     }
   }
 }
+
 // #frontend
 
 // not used, only for documentation

@@ -60,9 +60,9 @@ public class SourceTest extends StreamTest {
 
   interface Fruit {}
 
-  static class Apple implements Fruit {};
+  static class Apple implements Fruit {}
 
-  static class Orange implements Fruit {};
+  static class Orange implements Fruit {}
 
   public void compileOnlyUpcast() {
     Source<Apple, NotUsed> apples = null;

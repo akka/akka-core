@@ -37,6 +37,7 @@ public class ActorSinkExample {
       this.ex = ex;
     }
   }
+
   // #actor-sink-ref
 
   final ActorSystem<Void> system = null;

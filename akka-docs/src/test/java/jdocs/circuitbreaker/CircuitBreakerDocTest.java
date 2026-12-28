@@ -141,6 +141,7 @@ public class CircuitBreakerDocTest {
     }
     // #circuit-breaker-usage
   }
+
   // #circuit-breaker-usage
 
   public static class OtherActor {

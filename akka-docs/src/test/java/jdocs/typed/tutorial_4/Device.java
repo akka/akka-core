@@ -63,6 +63,7 @@ public class Device extends AbstractBehavior<Device.Command> {
   static enum Passivate implements Command {
     INSTANCE
   }
+
   // #passivate-msg
 
   public static Behavior<Command> create(String groupId, String deviceId) {

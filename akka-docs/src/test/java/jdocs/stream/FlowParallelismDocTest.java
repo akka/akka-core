@@ -41,6 +41,7 @@ public class FlowParallelismDocTest extends AbstractJavaTest {
 
   Flow<HalfCookedPancake, Pancake, NotUsed> fryingPan2 =
       Flow.of(HalfCookedPancake.class).map(halfCooked -> new Pancake());
+
   // #pipelining
 
   @Test

@@ -88,6 +88,7 @@ public class Buncher extends AbstractFSM<State, Data> {
     initialize();
     // #fsm-body
   }
+
   // #simple-fsm
 
   static
@@ -130,6 +131,7 @@ public class Buncher extends AbstractFSM<State, Data> {
     public List<Object> getQueue() {
       return queue;
     }
+
     // #boilerplate
 
     @Override

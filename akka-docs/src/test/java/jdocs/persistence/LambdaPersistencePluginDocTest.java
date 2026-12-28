@@ -66,6 +66,7 @@ public class LambdaPersistencePluginDocTest {
         return Futures.failed(e);
       }
     }
+
     // #sync-journal-plugin-api
 
     @Override
@@ -96,7 +97,9 @@ public class LambdaPersistencePluginDocTest {
         class MyJournalSpecTest extends JavaJournalSpec {
 
           public MyJournalSpecTest() {
-            super(ConfigFactory.parseString("akka.persistence.journal.plugin = \"my.journal.plugin\""));
+            super(
+                ConfigFactory.parseString(
+                    "akka.persistence.journal.plugin = \"my.journal.plugin\""));
           }
 
           @Override
@@ -133,7 +136,9 @@ public class LambdaPersistencePluginDocTest {
           List<File> storageLocations = new ArrayList<File>();
 
           public MyJournalSpecTest() {
-            super(ConfigFactory.parseString("akka.persistence.journal.plugin = \"my.journal.plugin\""));
+            super(
+                ConfigFactory.parseString(
+                    "akka.persistence.journal.plugin = \"my.journal.plugin\""));
 
             Config config = system().settings().config();
             storageLocations.add(new File(config.getString("my.journal.plugin.dir")));

@@ -53,6 +53,7 @@ public class PersistentActorCompileOnlyTest {
         return EventSeq.single(simpleEventWrapper.getEvent());
       }
     }
+
     // #event-wrapper
 
     // try varargs
@@ -116,6 +117,7 @@ public class PersistentActorCompileOnlyTest {
           public EventAdapter<SimpleEvent, Wrapper<SimpleEvent>> eventAdapter() {
             return new EventAdapterExample();
           }
+
           // #install-event-adapter
 
           @Override
@@ -232,6 +234,7 @@ public class PersistentActorCompileOnlyTest {
                             .thenRun(commonChainedEffect))
                 .build();
           }
+
           // #commonChainedEffects
 
           @Override

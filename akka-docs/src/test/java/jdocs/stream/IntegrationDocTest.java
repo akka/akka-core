@@ -300,6 +300,7 @@ public class IntegrationDocTest extends AbstractJavaTest {
           ec);
     }
   }
+
   // #sometimes-slow-service
 
   // #ask-actor
@@ -318,6 +319,7 @@ public class IntegrationDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #ask-actor
 
   // #actorRefWithBackpressure-actor
@@ -381,6 +383,7 @@ public class IntegrationDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #actorRefWithBackpressure-actor
 
   @SuppressWarnings("unchecked")

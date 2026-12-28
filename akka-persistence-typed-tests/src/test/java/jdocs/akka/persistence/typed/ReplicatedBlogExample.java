@@ -249,6 +249,7 @@ interface ReplicatedBlogExample {
       if (state.content.isPresent()) command.replyTo.tell(state.content.get());
       return Effect().none();
     }
+
     // #command-handler
 
     // #event-handler

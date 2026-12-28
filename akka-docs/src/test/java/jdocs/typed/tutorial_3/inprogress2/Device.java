@@ -38,6 +38,7 @@ public class Device extends AbstractBehavior<Device.Command> {
       this.value = value;
     }
   }
+
   // #read-protocol-2
 
   public static Behavior<Command> create(String groupId, String deviceId) {

@@ -495,6 +495,7 @@ public interface JavaTestMessages {
       return result;
     }
   }
+
   // not defined in JsonSubTypes
   final class Cockroach implements Animal {
     public final String name;

@@ -27,6 +27,7 @@ public class Configuration {
 
     PersistenceTestKit testKit = PersistenceTestKit.create(system);
   }
+
   // #testkit-typed-conf
 
   // #snapshot-typed-conf

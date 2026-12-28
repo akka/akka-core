@@ -98,6 +98,7 @@ class StreamFeeder extends AbstractBehavior<StreamFeeder.Emitted> {
     }
   }
 }
+
 // #sample
 
 public class ActorSourceWithBackpressureExample {

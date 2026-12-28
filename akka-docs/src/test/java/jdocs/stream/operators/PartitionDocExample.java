@@ -17,6 +17,7 @@ import akka.stream.javadsl.Partition;
 import akka.stream.javadsl.RunnableGraph;
 import akka.stream.javadsl.Sink;
 import akka.stream.javadsl.Source;
+
 // #import
 
 public class PartitionDocExample {

@@ -17,6 +17,7 @@ public class FlatMapConcat {
   private Source<String, NotUsed> lookupCustomerEvents(String customerId) {
     return Source.from(Arrays.asList(customerId + "-event-1", customerId + "-event-2"));
   }
+
   // #flatmap-concat
 
   void example() {

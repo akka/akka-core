@@ -82,6 +82,7 @@ public interface IntroTest {
           this.name = name;
         }
       }
+
       // #hello-world-main-with-dispatchers
 
       public static Behavior<SayHello> create() {
@@ -125,6 +126,7 @@ public interface IntroTest {
         this.replyTo = replyTo;
       }
     }
+
     // #chatroom-protocol
     // #chatroom-behavior
     private static final class PublishSessionMessage implements RoomCommand {
@@ -136,6 +138,7 @@ public interface IntroTest {
         this.message = message;
       }
     }
+
     // #chatroom-behavior
     // #chatroom-protocol
 
@@ -184,6 +187,7 @@ public interface IntroTest {
         this.message = message;
       }
     }
+
     // #chatroom-protocol
     // #chatroom-behavior
 
@@ -252,6 +256,7 @@ public interface IntroTest {
       }
     }
   }
+
   // #chatroom-behavior
 
   // #chatroom-gabbler
@@ -291,6 +296,7 @@ public interface IntroTest {
       return Behaviors.stopped();
     }
   }
+
   // #chatroom-gabbler
 
   // #chatroom-main

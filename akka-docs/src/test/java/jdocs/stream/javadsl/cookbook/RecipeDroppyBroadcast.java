@@ -40,6 +40,7 @@ public class RecipeDroppyBroadcast extends RecipeTest {
           Sink<T, CompletionStage<Done>> sink, int size) {
         return Flow.<T>create().buffer(size, OverflowStrategy.dropHead()).toMat(sink, Keep.right());
       }
+
       // #droppy-bcast
 
       {

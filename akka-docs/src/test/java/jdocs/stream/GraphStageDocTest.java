@@ -86,6 +86,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #simple-source
 
   // #simple-sink
@@ -124,6 +125,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #simple-sink
 
   @Test
@@ -201,6 +203,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #one-to-one
 
   @Test
@@ -272,6 +275,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #many-to-one
 
   @Test
@@ -345,6 +349,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #one-to-many
 
   @Test
@@ -401,6 +406,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #simpler-one-to-many
 
   @Test
@@ -494,6 +500,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #async-side-channel
 
   @Test
@@ -578,6 +585,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #timed
 
   public void demonstrateAGraphStageWithATimer() throws Exception {
@@ -648,6 +656,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       return new Pair<>(logic, promise);
     }
   }
+
   // #materialized
 
   public void demonstrateACustomMaterializedValue() throws Exception {
@@ -742,6 +751,7 @@ public class GraphStageDocTest extends AbstractJavaTest {
       };
     }
   }
+
   // #detached
 
   public void demonstrateADetachedGraphStage() throws Exception {

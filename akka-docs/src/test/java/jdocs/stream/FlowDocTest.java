@@ -322,6 +322,7 @@ public class FlowDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #materializer-from-actor-context
 
   // #materializer-from-system-in-actor

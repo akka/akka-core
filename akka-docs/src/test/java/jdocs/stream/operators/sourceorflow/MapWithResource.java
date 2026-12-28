@@ -37,6 +37,7 @@ public interface MapWithResource {
   }
 
   interface DatabaseRecord {}
+
   // #mapWithResource-blocking-api
 
   default void mapWithResourceExample() {

@@ -133,6 +133,7 @@ public class DeviceManager extends AbstractBehavior<DeviceManager.Command> {
   public enum DeviceTimedOut implements TemperatureReading {
     INSTANCE
   }
+
   // #query-protocol
 
   private static class DeviceGroupTerminated implements DeviceManager.Command {

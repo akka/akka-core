@@ -94,6 +94,7 @@ public class StreamPartialGraphDSLDocTest extends AbstractJavaTest {
       return next++;
     }
   }
+
   // #source-from-partial-graph-dsl
 
   @Test

@@ -32,6 +32,7 @@ public class JavaUdpMulticast {
       return DatagramChannel.open(StandardProtocolFamily.INET6);
     }
   }
+
   // #inet6-protocol-family
 
   // #multicast-group
@@ -55,6 +56,7 @@ public class JavaUdpMulticast {
       }
     }
   }
+
   // #multicast-group
 
   public static class Listener extends AbstractActor {

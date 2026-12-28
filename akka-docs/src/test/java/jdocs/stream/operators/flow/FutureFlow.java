@@ -21,6 +21,7 @@ public class FutureFlow {
     return CompletableFuture.completedFuture(
         Flow.of(Integer.class).map(n -> "id: " + id + " value: " + n));
   }
+
   // #base-on-first-element
 
   public void compileOnlyBaseOnFirst() {

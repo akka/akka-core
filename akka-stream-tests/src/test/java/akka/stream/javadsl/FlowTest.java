@@ -52,9 +52,9 @@ public class FlowTest extends StreamTest {
 
   interface Fruit {}
 
-  static class Apple implements Fruit {};
+  static class Apple implements Fruit {}
 
-  static class Orange implements Fruit {};
+  static class Orange implements Fruit {}
 
   public void compileOnlyUpcast() {
     Flow<Apple, Apple, NotUsed> appleFlow = null;

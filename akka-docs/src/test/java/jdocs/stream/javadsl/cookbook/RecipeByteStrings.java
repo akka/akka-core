@@ -130,6 +130,7 @@ public class RecipeByteStrings extends RecipeTest {
           };
         }
       }
+
       // #bytestring-chunker
 
       {
@@ -210,6 +211,7 @@ public class RecipeByteStrings extends RecipeTest {
           };
         }
       }
+
       // #bytes-limiter
 
       {

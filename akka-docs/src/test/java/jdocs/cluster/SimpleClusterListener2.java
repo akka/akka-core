@@ -18,6 +18,7 @@ public class SimpleClusterListener2 extends AbstractActor {
   LoggingAdapter log = Logging.getLogger(getContext().getSystem(), this);
   // #join
   Cluster cluster = Cluster.get(getContext().getSystem());
+
   // #join
 
   // subscribe to cluster changes

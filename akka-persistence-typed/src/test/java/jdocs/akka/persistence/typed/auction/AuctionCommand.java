@@ -100,8 +100,10 @@ public interface AuctionCommand {
 
     /** The current price of the auction. */
     private final int currentPrice;
+
     /** The status of the attempt to place a bid. */
     private final PlaceBidStatus status;
+
     /** The current winning bidder. */
     private final UUID currentBidder;
 

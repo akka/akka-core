@@ -98,6 +98,7 @@ public class DistributedPubSubMediatorTest extends JUnitSuite {
           .build();
     }
   }
+
   // #publisher
 
   public // #send-destination

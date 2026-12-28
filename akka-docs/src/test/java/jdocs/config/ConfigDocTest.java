@@ -14,11 +14,11 @@ import com.typesafe.config.ConfigFactory;
 // #imports
 import akka.actor.testkit.typed.javadsl.ActorTestKit;
 
-//#check-is-key-valid
+// #check-is-key-valid
 import java.time.LocalDate;
 import java.util.Optional;
 
-//#check-is-key-valid
+// #check-is-key-valid
 
 import static org.junit.Assert.*;
 
@@ -77,7 +77,7 @@ public class ConfigDocTest {
   }
 
   public void compileOnlyIsLicenseKeyValid() {
-    //#check-is-key-valid
+    // #check-is-key-valid
     ActorSystem<Void> system = ActorSystem.create(rootBehavior, "name");
     Optional<LocalDate> licenseKey = system.getLicenseKeyExpiry();
 
@@ -87,6 +87,6 @@ public class ConfigDocTest {
     assertTrue(licenseKey.get().isAfter(nextMonth));
 
     system.terminate();
-    //#check-is-key-valid
+    // #check-is-key-valid
   }
 }

@@ -60,6 +60,7 @@ public interface ReceptionistExample {
       return Behaviors.same();
     }
   }
+
   // #ping-service
 
   // #pinger
@@ -91,6 +92,7 @@ public interface ReceptionistExample {
       return Behaviors.stopped();
     }
   }
+
   // #pinger
 
   // #pinger-guardian
@@ -130,6 +132,7 @@ public interface ReceptionistExample {
       return Behaviors.same();
     }
   }
+
   // #pinger-guardian
 
   // #find
@@ -185,6 +188,7 @@ public interface ReceptionistExample {
       return Behaviors.same();
     }
   }
+
   // #find
 
   default void deregisterSample() {
