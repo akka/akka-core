@@ -86,6 +86,7 @@ public class RecipeHold extends RecipeTest {
       };
     }
   }
+
   // #hold-version-1
 
   // #hold-version-2
@@ -136,6 +137,7 @@ public class RecipeHold extends RecipeTest {
       };
     }
   }
+
   // #hold-version-2
 
   @Test

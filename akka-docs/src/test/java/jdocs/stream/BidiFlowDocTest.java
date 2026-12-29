@@ -112,6 +112,7 @@ public class BidiFlowDocTest extends AbstractJavaTest {
     }
     // #implementation-details-elided
   }
+
   // #codec-impl
 
   // #codec
@@ -130,6 +131,7 @@ public class BidiFlowDocTest extends AbstractJavaTest {
 
   public final BidiFlow<Message, ByteString, ByteString, Message, NotUsed> codec =
       BidiFlow.fromFunctions(BidiFlowDocTest::toBytes, BidiFlowDocTest::fromBytes);
+
   // #codec
 
   // #framing
@@ -228,6 +230,7 @@ public class BidiFlowDocTest extends AbstractJavaTest {
                     b.add(Flow.of(ByteString.class).via(new FrameParser()));
                 return BidiShape.fromFlows(top, bottom);
               }));
+
   // #framing
 
   @Test

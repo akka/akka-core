@@ -149,6 +149,7 @@ public class RecipeGlobalRateLimit extends RecipeTest {
               });
     }
   }
+
   // #global-limiter-actor
 
   @Test
@@ -167,6 +168,7 @@ public class RecipeGlobalRateLimit extends RecipeTest {
               return limiterTriggerFuture.thenApplyAsync(response -> element, system.dispatcher());
             });
       }
+
       // #global-limiter-flow
 
       {

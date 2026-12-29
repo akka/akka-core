@@ -181,6 +181,7 @@ public class ShoppingCart extends AbstractActor {
         new Replicator.Get<LWWMap<String, LineItem>>(dataKey, Replicator.readLocal(), ctx),
         getSelf());
   }
+
   // #get-cart
 
   // #add-item
@@ -257,6 +258,7 @@ public class ShoppingCart extends AbstractActor {
     return response.key().equals(dataKey)
         && (response.getRequest().orElse(null) instanceof RemoveItem);
   }
+
   // #remove-item
 
   private Receive matchOther() {

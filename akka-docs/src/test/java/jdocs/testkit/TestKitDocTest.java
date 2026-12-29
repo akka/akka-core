@@ -74,6 +74,7 @@ public class TestKitDocTest extends AbstractJavaTest {
     final MyActor actor = ref.underlyingActor();
     assertTrue(actor.testMe());
   }
+
   // #test-actor-ref
 
   // #timer
@@ -93,6 +94,7 @@ public class TestKitDocTest extends AbstractJavaTest {
       getTimers().startSingleTimer(SCHED_KEY, new ScheduledMessage(), Duration.ofMillis(500));
     }
   }
+
   // #timer
 
   @Test

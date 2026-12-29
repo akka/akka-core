@@ -1,0 +1,2 @@
+# Definitions made internal after release that must stay binary compatible
+BinaryApi.keep[MethodNoLongerCheckedProblem]("akka.persistence.query.TimestampOffset.this(java.time.Instant,java.time.Instant,scala.collection.immutable.Map)Unit")

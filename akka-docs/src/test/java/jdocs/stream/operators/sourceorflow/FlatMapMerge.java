@@ -17,6 +17,7 @@ public class FlatMapMerge {
   private Source<String, NotUsed> lookupCustomerEvents(String customerId) {
     return Source.from(Arrays.asList(customerId + "-evt-1", customerId + "-evt-2"));
   }
+
   // #flatmap-merge
 
   void example() {

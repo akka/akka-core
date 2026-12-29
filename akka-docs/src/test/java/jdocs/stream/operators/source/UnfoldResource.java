@@ -19,6 +19,7 @@ interface UnfoldResource {
 
   interface QueryResult {
     boolean hasMore();
+
     // potentially blocking retrieval of each element
     DatabaseEntry nextEntry();
 

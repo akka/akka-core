@@ -42,8 +42,7 @@ public class BasicClusterExampleTest { // extends JUnitSuite {
               + "}  \n");
 
   private Config noPort =
-      ConfigFactory.parseString(
-              "      akka.remote.artery.canonical.port = 0 \n");
+      ConfigFactory.parseString("      akka.remote.artery.canonical.port = 0 \n");
 
   // @Test
   public void clusterApiExample() {

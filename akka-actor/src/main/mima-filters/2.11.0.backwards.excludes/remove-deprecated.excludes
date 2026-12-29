@@ -16,6 +16,7 @@ ProblemFilters.exclude[DirectMissingMethodProblem]("akka.actor.Scheduler.schedul
 ProblemFilters.exclude[DirectMissingMethodProblem]("akka.actor.TimerScheduler.startPeriodicTimer")
 # Props.create(Creator)
 ProblemFilters.exclude[DirectMissingMethodProblem]("akka.actor.Props.create")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.actor.AbstractProps.create")
 # ScalaActorRef and implicit conversions in the akka.actor package object
 ProblemFilters.exclude[MissingClassProblem]("akka.actor.ScalaActorRef")
 ProblemFilters.exclude[MissingClassProblem]("akka.actor.package")
@@ -51,3 +52,5 @@ ProblemFilters.exclude[DirectMissingMethodProblem]("akka.actor.Scheduler.schedul
 ProblemFilters.exclude[MissingFieldProblem]("akka.io.Dns.Resolve")
 ProblemFilters.exclude[MissingFieldProblem]("akka.io.Dns.Resolved")
 ProblemFilters.exclude[MissingFieldProblem]("akka.io.Tcp.WriteFile")
+# ActorSystem.Settings.EnableAdditionalSerializationBindings
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.actor.ActorSystem#Settings.EnableAdditionalSerializationBindings")

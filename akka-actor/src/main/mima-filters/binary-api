@@ -1,0 +1,5 @@
+# Definitions made internal after release that must stay binary compatible
+BinaryApi.keep[ClassNoLongerCheckedProblem]("akka.pattern.BackoffReset")
+BinaryApi.keep[ClassNoLongerCheckedProblem]("akka.pattern.HandleBackoff")
+BinaryApi.keep[ClassNoLongerCheckedProblem]("akka.pattern.HandlingWhileStopped")
+BinaryApi.keep[ClassNoLongerCheckedProblem]("akka.pattern.internal.BackoffOnStopSupervisor")

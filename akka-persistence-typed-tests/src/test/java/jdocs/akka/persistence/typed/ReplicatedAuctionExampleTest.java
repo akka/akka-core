@@ -42,6 +42,7 @@ import org.scalatestplus.junit.JUnitSuite;
 import static jdocs.akka.persistence.typed.AuctionEntity.*;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+
 // format: ON
 
 public class ReplicatedAuctionExampleTest extends JUnitSuite {
@@ -159,6 +160,7 @@ class AuctionEntity
   private enum Close implements Command {
     INSTANCE
   }
+
   // #commands
 
   // #events
@@ -193,6 +195,7 @@ class AuctionEntity
       this.amount = amount;
     }
   }
+
   // #events
 
   // #state
@@ -253,6 +256,7 @@ class AuctionEntity
       return !stillRunning && finishedAtDc.isEmpty();
     }
   }
+
   // #state
 
   // #setup
@@ -390,6 +394,7 @@ class AuctionEntity
 
     return builder.build();
   }
+
   // #command-handler
 
   // #event-handler
@@ -419,6 +424,7 @@ class AuctionEntity
         .onEvent(WinnerDecided.class, (state, event) -> state.close())
         .build();
   }
+
   // #event-handler
 
   // #event-triggers

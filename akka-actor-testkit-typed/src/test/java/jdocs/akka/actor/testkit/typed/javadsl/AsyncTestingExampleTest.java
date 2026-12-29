@@ -33,6 +33,7 @@ public class AsyncTestingExampleTest
 // #test-header
 {
   static final ActorTestKit testKit = ActorTestKit.create();
+
   // #test-header
 
   // #under-test
@@ -79,6 +80,7 @@ public class AsyncTestingExampleTest
           .build();
     }
   }
+
   // #under-test
 
   // #under-test-2
@@ -115,6 +117,7 @@ public class AsyncTestingExampleTest
           scheduler);
     }
   }
+
   // #under-test-2
 
   // #test-shutdown
@@ -122,6 +125,7 @@ public class AsyncTestingExampleTest
   public static void cleanup() {
     testKit.shutdownTestKit();
   }
+
   // #test-shutdown
 
   @Test

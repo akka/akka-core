@@ -89,6 +89,7 @@ public class RecipeReduceByKeyTest extends RecipeTest {
             (left, right) -> new Pair<>(left.first(), reduce.apply(left.second(), right.second())))
         .mergeSubstreams();
   }
+
   // #reduce-by-key-general
 
   @Test

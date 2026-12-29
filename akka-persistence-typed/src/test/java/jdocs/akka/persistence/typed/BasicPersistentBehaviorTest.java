@@ -109,6 +109,7 @@ public class BasicPersistentBehaviorTest {
       public enum Cleared implements Event {
         INSTANCE
       }
+
       // #command
 
       // #state
@@ -131,6 +132,7 @@ public class BasicPersistentBehaviorTest {
           return new State(latest);
         }
       }
+
       // #state
 
       // #behavior
@@ -158,6 +160,7 @@ public class BasicPersistentBehaviorTest {
             .onCommand(Clear.class, command -> Effect().persist(Cleared.INSTANCE))
             .build();
       }
+
       // #command-handler
 
       // #event-handler
@@ -294,6 +297,7 @@ public class BasicPersistentBehaviorTest {
       interface Event {}
 
       public static class State {}
+
       // #supervision
 
       public static Behavior<Command> create(PersistenceId persistenceId) {
@@ -340,6 +344,7 @@ public class BasicPersistentBehaviorTest {
                 })
             .build();
       }
+
       // #recovery
 
       // #recovery-disabled
@@ -347,6 +352,7 @@ public class BasicPersistentBehaviorTest {
       public Recovery recovery() {
         return Recovery.disabled();
       }
+
       // #recovery-disabled
 
       // #tagging
@@ -376,6 +382,7 @@ public class BasicPersistentBehaviorTest {
       interface Event {}
 
       public static class State {}
+
       // #wrapPersistentBehavior
 
       public static Behavior<Command> create(PersistenceId persistenceId) {
@@ -418,6 +425,7 @@ public class BasicPersistentBehaviorTest {
       public Optional<Integer> stashCapacity() {
         return Optional.of(100);
       }
+
       // #custom-stash-buffer
 
       // #replay-last
@@ -425,6 +433,7 @@ public class BasicPersistentBehaviorTest {
       public Recovery recovery() {
         return Recovery.replayOnlyLast();
       }
+
       // #replay-last
 
       // #wrapPersistentBehavior
@@ -521,6 +530,7 @@ public class BasicPersistentBehaviorTest {
       public boolean shouldSnapshot(State state, Event event, long sequenceNr) {
         return event instanceof BookingCompleted;
       }
+
       // #snapshottingPredicate
 
       // #snapshottingPredicateDeleteEvents
@@ -528,6 +538,7 @@ public class BasicPersistentBehaviorTest {
       public boolean deleteEventsOnSnapshot() {
         return true;
       }
+
       // #snapshottingPredicateDeleteEvents
 
       // #retentionCriteria
@@ -535,6 +546,7 @@ public class BasicPersistentBehaviorTest {
       public RetentionCriteria retentionCriteria() {
         return RetentionCriteria.snapshotEvery(100, 2);
       }
+
       // #retentionCriteria
 
       // #retentionCriteriaWithSignals
@@ -603,6 +615,7 @@ public class BasicPersistentBehaviorTest {
       interface Event {}
 
       public static class State {}
+
       // #actor-context
 
       public static Behavior<Command> create(PersistenceId persistenceId) {

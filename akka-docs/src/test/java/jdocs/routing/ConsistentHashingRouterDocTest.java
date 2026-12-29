@@ -28,6 +28,7 @@ import akka.actor.ActorRef;
 import akka.routing.ConsistentHashingPool;
 import akka.routing.ConsistentHashingRouter.ConsistentHashMapper;
 import akka.routing.ConsistentHashingRouter.ConsistentHashableEnvelope;
+
 // #imports2
 
 public class ConsistentHashingRouterDocTest extends AbstractJavaTest {
@@ -112,6 +113,7 @@ public class ConsistentHashingRouterDocTest extends AbstractJavaTest {
   public
   // #cache-actor
   static final String NOT_FOUND = "NOT_FOUND";
+
   // #cache-actor
 
   @Test

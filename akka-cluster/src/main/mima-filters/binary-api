@@ -1,0 +1,2 @@
+# Definitions made internal after release that must stay binary compatible
+BinaryApi.keep[MethodNoLongerCheckedProblem]("akka.cluster.Member.pickHighestPriority(scala.collection.immutable.Set,scala.collection.immutable.Set)scala.collection.immutable.Set")

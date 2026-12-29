@@ -1,0 +1,2 @@
+# Changes to internal classes that sbt-mima-plugin 1.2 checks because they are reachable from public API
+ProblemFilters.exclude[IncompatibleResultTypeProblem]("akka.stream.impl.fusing.GraphInterpreter.afterStageHasRun(akka.stream.stage.GraphStageLogic)Unit")

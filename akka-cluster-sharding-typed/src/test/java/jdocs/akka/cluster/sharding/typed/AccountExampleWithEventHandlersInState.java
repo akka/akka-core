@@ -40,6 +40,7 @@ public interface AccountExampleWithEventHandlersInState {
     // Command
     // #reply-command
     interface Command extends CborSerializable {}
+
     // #reply-command
 
     public static class CreateAccount implements Command {
@@ -226,6 +227,7 @@ public interface AccountExampleWithEventHandlersInState {
             .thenReply(command.replyTo, account2 -> StatusReply.ack());
       }
     }
+
     // #reply
 
     private ReplyEffect<Event, Account> getBalance(OpenedAccount account, GetBalance command) {

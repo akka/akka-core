@@ -38,6 +38,7 @@ public interface AccountExampleWithNullDurableState {
     // Command
     // #reply-command
     interface Command extends CborSerializable {}
+
     // #reply-command
 
     public static class CreateAccount implements Command {
@@ -195,6 +196,7 @@ public interface AccountExampleWithNullDurableState {
             .thenReply(command.replyTo, account2 -> StatusReply.ack());
       }
     }
+
     // #reply
 
     private ReplyEffect<Account> getBalance(OpenedAccount account, GetBalance command) {

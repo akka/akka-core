@@ -1,0 +1,5 @@
+# Changes to internal classes that sbt-mima-plugin 1.2 checks because they are reachable from public API
+ProblemFilters.exclude[ReversedMissingMethodProblem]("akka.persistence.Eventsourced.akka$persistence$Eventsourced$$instrumentation()akka.persistence.telemetry.EventsourcedInstrumentation")
+ProblemFilters.exclude[ReversedMissingMethodProblem]("akka.persistence.Eventsourced.akka$persistence$Eventsourced$$instrumentationContexts()scala.collection.immutable.Map")
+ProblemFilters.exclude[ReversedMissingMethodProblem]("akka.persistence.Eventsourced.akka$persistence$Eventsourced$$instrumentationContexts_=(scala.collection.immutable.Map)Unit")
+ProblemFilters.exclude[ReversedMissingMethodProblem]("akka.persistence.Eventsourced.akka$persistence$Eventsourced$_setter_$akka$persistence$Eventsourced$$instrumentation_=(akka.persistence.telemetry.EventsourcedInstrumentation)Unit")

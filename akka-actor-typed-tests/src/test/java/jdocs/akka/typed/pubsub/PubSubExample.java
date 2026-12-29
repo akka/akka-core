@@ -45,15 +45,13 @@ public class PubSubExample {
           context -> {
             PubSub pubSub = PubSub.get(context.getSystem());
 
-            ActorRef<Topic.Command<Message>> topic =
-                pubSub.topic(Message.class, "my-topic");
+            ActorRef<Topic.Command<Message>> topic = pubSub.topic(Message.class, "my-topic");
             // #lookup-topic
 
             // #ttl
             ActorRef<Topic.Command<Message>> topicWithTtl =
                 pubSub.topic(Message.class, "my-ttl-topic", Duration.ofMinutes(3));
             // #ttl
-
 
             ActorRef<Message> subscriberActor = null;
             // #subscribe

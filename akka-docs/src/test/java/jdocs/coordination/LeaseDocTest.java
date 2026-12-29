@@ -55,6 +55,7 @@ public class LeaseDocTest extends JUnitSuite {
       return true;
     }
   }
+
   // #lease-example
 
   private static ActorSystem system;

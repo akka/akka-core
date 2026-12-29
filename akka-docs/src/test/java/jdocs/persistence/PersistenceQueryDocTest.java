@@ -37,6 +37,7 @@ public class PersistenceQueryDocTest {
       this.payload = payload;
     }
   }
+
   // #advanced-journal-query-types
 
   public
@@ -51,6 +52,7 @@ public class PersistenceQueryDocTest {
       this.infinite = infinite;
     }
   }
+
   // #advanced-journal-query-types
 
   interface OrderCompleted {}
@@ -74,6 +76,7 @@ public class PersistenceQueryDocTest {
       return this.javadslReadJournal;
     }
   }
+
   // #my-read-journal
 
   public
@@ -144,6 +147,7 @@ public class PersistenceQueryDocTest {
       throw new UnsupportedOperationException("Not implemented yet");
     }
   }
+
   // #my-read-journal
 
   public
@@ -193,6 +197,7 @@ public class PersistenceQueryDocTest {
       return javadslReadJournal.byTagsWithMeta(jTags).asScala();
     }
   }
+
   // #my-read-journal
 
   void demonstrateBasicUsage() {
@@ -359,6 +364,7 @@ public class PersistenceQueryDocTest {
       // #projection-into-different-store-simple-classes
     }
   }
+
   // #projection-into-different-store-simple-classes
 
   void demonstrateWritingIntoDifferentStoreWithMapAsync() {
@@ -401,6 +407,7 @@ public class PersistenceQueryDocTest {
       // #projection-into-different-store
     }
   }
+
   // #projection-into-different-store
 
   static class ComplexState {

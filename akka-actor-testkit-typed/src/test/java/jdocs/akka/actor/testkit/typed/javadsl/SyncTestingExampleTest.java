@@ -32,6 +32,7 @@ public class SyncTestingExampleTest extends JUnitSuite {
       return Behaviors.receive((context, message) -> Behaviors.same());
     }
   }
+
   // #child
 
   // #under-test
@@ -206,6 +207,7 @@ public class SyncTestingExampleTest extends JUnitSuite {
       return Behaviors.same();
     }
   }
+
   // #under-test
 
   @Test

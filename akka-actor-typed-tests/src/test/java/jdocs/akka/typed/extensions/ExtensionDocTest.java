@@ -21,6 +21,7 @@ interface ExtensionDocTest {
     }
     // ...
   }
+
   // #shared-resource
 
   // #extension
@@ -43,6 +44,7 @@ interface ExtensionDocTest {
         return instance.apply(system);
       }
     }
+
     // #extension-id
     // #extension
 
@@ -58,6 +60,7 @@ interface ExtensionDocTest {
       return _connection;
     }
   }
+
   // #extension
 
   public static Behavior<Object> initialBehavior() {

@@ -1,0 +1,4 @@
+# Changes to internal classes that sbt-mima-plugin 1.2 checks because they are reachable from public API
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.actor.typed.internal.ActorFlightRecorder.createExtension(akka.actor.typed.ActorSystem)akka.actor.typed.internal.ActorFlightRecorder")
+ProblemFilters.exclude[IncompatibleTemplateDefProblem]("akka.actor.typed.internal.ActorFlightRecorder")
+ProblemFilters.exclude[MissingTypesProblem]("akka.actor.typed.internal.ActorFlightRecorder$")

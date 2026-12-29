@@ -94,6 +94,7 @@ public class TwitterStreamQuickstartDocTest extends AbstractJavaTest {
       }
       // #model
     }
+
     // #model
 
     // #model
@@ -128,6 +129,7 @@ public class TwitterStreamQuickstartDocTest extends AbstractJavaTest {
       }
       // #model
     }
+
     // #model
 
     // #model
@@ -160,6 +162,7 @@ public class TwitterStreamQuickstartDocTest extends AbstractJavaTest {
 
       // #model
     }
+
     // #model
 
     // #model

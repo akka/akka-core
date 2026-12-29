@@ -685,6 +685,7 @@ public class EventSourcedBehaviorJavaDslTest extends JUnitSuite {
       return EventSeq.single(wrapper.getEvent());
     }
   }
+
   // event-wrapper
 
   static class IncorrectExpectedStateForThenRun

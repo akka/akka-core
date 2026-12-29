@@ -66,6 +66,7 @@ public class InteractionPatternsTest extends JUnitSuite {
                     .build());
       }
     }
+
     // #fire-and-forget-definition
 
     public class CookieFabric {
@@ -87,6 +88,7 @@ public class InteractionPatternsTest extends JUnitSuite {
           this.result = result;
         }
       }
+
       // #request-response-protocol
 
       // #request-response-respond
@@ -102,6 +104,7 @@ public class InteractionPatternsTest extends JUnitSuite {
         request.replyTo.tell(new Response("Here are the cookies for " + request.query));
         return Behaviors.same();
       }
+
       // #request-response-respond
 
       void demo() {
@@ -240,6 +243,7 @@ public class InteractionPatternsTest extends JUnitSuite {
         }
       }
     }
+
     // #adapted-response
 
     // #timer
@@ -257,6 +261,7 @@ public class InteractionPatternsTest extends JUnitSuite {
         public List<Command> getMessages() {
           return messages;
         }
+
         // #timer
         @Override
         public boolean equals(Object o) {
@@ -348,6 +353,7 @@ public class InteractionPatternsTest extends JUnitSuite {
         }
       }
     }
+
     // #timer
 
     // #actor-ask
@@ -466,6 +472,7 @@ public class InteractionPatternsTest extends JUnitSuite {
         return this;
       }
     }
+
     // #actor-ask
 
     // #per-session-child
@@ -689,6 +696,7 @@ public class InteractionPatternsTest extends JUnitSuite {
         return this;
       }
     }
+
     // #standalone-ask
 
     class NotShown {
@@ -716,6 +724,7 @@ public class InteractionPatternsTest extends JUnitSuite {
               else System.out.println("Boo! didn't get cookies in time. " + failure);
             });
       }
+
       // #standalone-ask
 
       public void askAndMapInvalid(

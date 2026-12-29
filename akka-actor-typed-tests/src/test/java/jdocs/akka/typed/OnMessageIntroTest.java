@@ -42,6 +42,7 @@ public interface OnMessageIntroTest {
         this.replyTo = replyTo;
       }
     }
+
     // #chatroom-protocol
     private static final class PublishSessionMessage implements RoomCommand {
       public final String screenName;
@@ -52,6 +53,7 @@ public interface OnMessageIntroTest {
         this.message = message;
       }
     }
+
     // #chatroom-protocol
 
     static interface SessionEvent {}
@@ -99,6 +101,7 @@ public interface OnMessageIntroTest {
         this.message = message;
       }
     }
+
     // #chatroom-protocol
     // #chatroom-behavior
 
@@ -243,6 +246,7 @@ public interface OnMessageIntroTest {
       }
     }
   }
+
   // #chatroom-behavior
 
   // NB: leaving the gabbler as an AbstractBehavior, as the point should be made by now
@@ -283,6 +287,7 @@ public interface OnMessageIntroTest {
       return Behaviors.stopped();
     }
   }
+
   // #chatroom-gabbler
 
   // #chatroom-main

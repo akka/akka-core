@@ -52,6 +52,7 @@ public class RecipeWorkerPool extends RecipeTest {
               return FlowShape.of(balance.in(), merge.out());
             }));
   }
+
   // #worker-pool
 
   @Test

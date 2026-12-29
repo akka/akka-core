@@ -45,6 +45,7 @@ import org.scalatestplus.junit.JUnitSuite;
 // format: OFF
 import static akka.cluster.sharding.typed.ReplicatedShardingTest.ProxyActor.ALL_REPLICAS;
 import static org.junit.Assert.assertEquals;
+
 // format: ON
 
 public class ReplicatedShardingTest extends JUnitSuite {

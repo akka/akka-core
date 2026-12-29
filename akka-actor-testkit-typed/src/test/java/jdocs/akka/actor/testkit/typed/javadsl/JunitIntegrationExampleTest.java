@@ -23,6 +23,7 @@ public class JunitIntegrationExampleTest {
   // #junit-integration
   // this is shown in LogCapturingExampleTest
   @Rule public final LogCapturing logCapturing = new LogCapturing();
+
   // #junit-integration
 
   @Test

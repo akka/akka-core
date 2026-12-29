@@ -18,6 +18,7 @@ import akka.actor.Props;
 // #import
 import akka.actor.Actor;
 import akka.actor.IndirectActorProducer;
+
 // #import
 
 public class DependencyInjectionDocTest extends AbstractJavaTest {
@@ -84,6 +85,7 @@ public class DependencyInjectionDocTest extends AbstractJavaTest {
       return result;
     }
   }
+
   // #creating-indirectly
 
   @Test

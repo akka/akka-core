@@ -88,6 +88,7 @@ interface StyleGuideDocExamples {
       public enum Increment implements Command {
         INSTANCE
       }
+
       // #message-enum
 
       public static class GetValue implements Command {
@@ -105,6 +106,7 @@ interface StyleGuideDocExamples {
           this.value = value;
         }
       }
+
       // #messages
 
       public static Behavior<Command> create() {
@@ -267,6 +269,7 @@ interface StyleGuideDocExamples {
           this.value = value;
         }
       }
+
       // #fun-style-setup-params2
 
       private static class Setup {
@@ -361,6 +364,7 @@ interface StyleGuideDocExamples {
           this.value = value;
         }
       }
+
       // #fun-style-setup-params3
 
       public static Behavior<Command> create(String name) {
@@ -453,6 +457,7 @@ interface StyleGuideDocExamples {
         }
       }
     }
+
     // #behavior-factory-method
 
     public class Usage {
@@ -592,6 +597,7 @@ interface StyleGuideDocExamples {
         getContext().getLog().debug("[{}] Incremented counter to [{}]", name, count);
         return this;
       }
+
       // #on-message-lambda
 
       private Behavior<Command> onTick() {
@@ -607,6 +613,7 @@ interface StyleGuideDocExamples {
         command.replyTo.tell(new Value(count));
         return this;
       }
+
       // #on-message-method-ref
 
       // #public-private-messages-1

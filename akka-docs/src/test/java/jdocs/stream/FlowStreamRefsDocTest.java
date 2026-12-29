@@ -61,6 +61,7 @@ public class FlowStreamRefsDocTest extends AbstractJavaTest {
       return Source.repeat("[INFO] some interesting logs here (for id: " + streamId + ")");
     }
   }
+
   // #offer-source
 
   public void offerSource() {
@@ -118,6 +119,7 @@ public class FlowStreamRefsDocTest extends AbstractJavaTest {
       return Sink.<String>ignore().mapMaterializedValue(done -> NotUsed.getInstance());
     }
   }
+
   // #offer-sink
 
   public void offerSink() {

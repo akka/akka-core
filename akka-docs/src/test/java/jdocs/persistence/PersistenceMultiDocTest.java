@@ -18,6 +18,7 @@ public class PersistenceMultiDocTest {
       return "123";
     }
   }
+
   // #default-plugins
 
   // #override-plugins
@@ -39,6 +40,7 @@ public class PersistenceMultiDocTest {
       return "akka.persistence.chronicle.snapshot-store";
     }
   }
+
   // #override-plugins
 
   // #runtime-config

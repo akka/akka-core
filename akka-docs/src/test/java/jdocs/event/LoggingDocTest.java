@@ -34,6 +34,7 @@ import java.util.Map;
 // #imports-deadletter
 import akka.actor.ActorRef;
 import akka.actor.ActorSystem;
+
 // #imports-deadletter
 
 public class LoggingDocTest extends AbstractJavaTest {
@@ -96,6 +97,7 @@ public class LoggingDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #superclass-subscription-eventstream
 
   @Test
@@ -240,6 +242,7 @@ public class LoggingDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #my-event-listener
 
   public

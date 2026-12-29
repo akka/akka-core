@@ -39,6 +39,7 @@ public class ActorSourceExample {
       this.ex = ex;
     }
   }
+
   // #actor-source-ref
 
   {

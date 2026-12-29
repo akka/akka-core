@@ -51,6 +51,7 @@ public class ParentChildTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #test-example
 
   static
@@ -69,6 +70,7 @@ public class ParentChildTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #test-dependentchild
 
   static
@@ -90,6 +92,7 @@ public class ParentChildTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #test-dependentparent
 
   static
@@ -110,6 +113,7 @@ public class ParentChildTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #test-dependentparent-generic
 
   @Test
@@ -180,6 +184,7 @@ public class ParentChildTest extends AbstractJavaTest {
       };
     }
   }
+
   // #test-fabricated-parent-creator
 
   @Test

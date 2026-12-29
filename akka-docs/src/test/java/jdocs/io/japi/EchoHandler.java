@@ -160,6 +160,7 @@ public class EchoHandler extends AbstractActor {
             })
         .build();
   }
+
   // #buffering
 
   // #closing
@@ -196,6 +197,7 @@ public class EchoHandler extends AbstractActor {
             })
         .build();
   }
+
   // #closing
 
   // #storage-omitted
@@ -236,6 +238,7 @@ public class EchoHandler extends AbstractActor {
       suspended = false;
     }
   }
+
   // #helpers
 
   protected int currentOffset() {

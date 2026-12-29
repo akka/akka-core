@@ -53,6 +53,7 @@ public class StatsService extends AbstractActor {
         .build();
   }
 }
+
 // #service
 
 // not used, only for documentation

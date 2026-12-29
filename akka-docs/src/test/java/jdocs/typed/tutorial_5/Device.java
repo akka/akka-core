@@ -59,6 +59,7 @@ public class Device extends AbstractBehavior<Device.Command> {
       this.value = value;
     }
   }
+
   // #respond-declare
 
   static enum Passivate implements Command {
@@ -104,6 +105,7 @@ public class Device extends AbstractBehavior<Device.Command> {
     r.replyTo.tell(new RespondTemperature(r.requestId, deviceId, lastTemperatureReading));
     return this;
   }
+
   // #respond-reply
 
   private Behavior<Command> onPostStop() {

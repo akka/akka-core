@@ -54,6 +54,7 @@ public class DeviceGroupTest extends JUnitSuite {
     groupActor.tell(new RequestTrackDevice("wrongGroup", "device1", probe.getRef()));
     probe.expectNoMessage();
   }
+
   // #device-group-test-registration
 
   // #device-group-test3
@@ -70,6 +71,7 @@ public class DeviceGroupTest extends JUnitSuite {
     DeviceRegistered registered2 = probe.receiveMessage();
     assertEquals(registered1.device, registered2.device);
   }
+
   // #device-group-test3
 
   // #device-group-list-terminate-test

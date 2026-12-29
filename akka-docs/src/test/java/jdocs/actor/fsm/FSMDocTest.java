@@ -48,10 +48,11 @@ public class FSMDocTest extends AbstractJavaTest {
     Bar
   };
 
-  public static interface X {};
+  public static interface X {}
 
   public static class DummyFSM extends AbstractFSM<StateType, Integer> {
     Integer newData = 42;
+
     // #alt-transition-syntax
     public void handler(StateType from, StateType to) {
       // handle transition here
@@ -142,6 +143,7 @@ public class FSMDocTest extends AbstractJavaTest {
     // #body-elided
     // #logging-fsm
     ActorRef target = null;
+
     // #logging-fsm
     @Override
     public int logDepth() {
@@ -196,6 +198,7 @@ public class FSMDocTest extends AbstractJavaTest {
     }
     // #body-elided
   }
+
   // #logging-fsm
 
   @Test

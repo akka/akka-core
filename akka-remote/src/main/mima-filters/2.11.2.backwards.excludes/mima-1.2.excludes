@@ -1,0 +1,9 @@
+# Changes to internal classes that sbt-mima-plugin 1.2 checks because they are reachable from public API
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.remote.artery.RemotingFlightRecorder.apply(akka.actor.ActorSystem)akka.actor.Extension")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.remote.artery.RemotingFlightRecorder.apply(akka.actor.ClassicActorSystemProvider)akka.actor.Extension")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.remote.artery.RemotingFlightRecorder.createExtension(akka.actor.ExtendedActorSystem)akka.remote.artery.RemotingFlightRecorder")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.remote.artery.RemotingFlightRecorder.get(akka.actor.ActorSystem)akka.actor.Extension")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.remote.artery.RemotingFlightRecorder.get(akka.actor.ClassicActorSystemProvider)akka.actor.Extension")
+ProblemFilters.exclude[DirectMissingMethodProblem]("akka.remote.artery.RemotingFlightRecorder.lookup()akka.actor.ExtensionId")
+ProblemFilters.exclude[IncompatibleTemplateDefProblem]("akka.remote.artery.RemotingFlightRecorder")
+ProblemFilters.exclude[MissingTypesProblem]("akka.remote.artery.RemotingFlightRecorder$")

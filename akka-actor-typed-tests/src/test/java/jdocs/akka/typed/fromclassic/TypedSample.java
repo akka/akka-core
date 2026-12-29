@@ -60,6 +60,7 @@ interface TypedSample {
       return this;
     }
   }
+
   // #hello-world-actor
 
   // #children
@@ -119,6 +120,7 @@ interface TypedSample {
       return this;
     }
   }
+
   // #children
 
   public class Child {

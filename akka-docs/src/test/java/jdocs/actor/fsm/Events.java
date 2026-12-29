@@ -21,6 +21,7 @@ public class Events {
     public ActorRef getRef() {
       return ref;
     }
+
     // #boilerplate
 
     @Override
@@ -43,6 +44,7 @@ public class Events {
     public Object getObj() {
       return obj;
     }
+
     // #boilerplate
 
     @Override
@@ -65,6 +67,7 @@ public class Events {
     public List<Object> getList() {
       return list;
     }
+
     // #boilerplate
 
     @Override

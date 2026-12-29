@@ -1,0 +1,4 @@
+# Changes to internal classes that sbt-mima-plugin 1.2 checks because they are reachable from public API
+ProblemFilters.exclude[IncompatibleSignatureProblem]("akka.cluster.sharding.internal.AbstractLeastShardAllocationStrategy.isAGoodTimeToRebalance(scala.collection.Iterable)Boolean")
+ProblemFilters.exclude[IncompatibleSignatureProblem]("akka.cluster.sharding.internal.AbstractLeastShardAllocationStrategy.mostSuitableRegion(scala.collection.Iterable)scala.Tuple2")
+ProblemFilters.exclude[IncompatibleSignatureProblem]("akka.cluster.sharding.internal.AbstractLeastShardAllocationStrategy.regionEntriesFor(scala.collection.immutable.Map)scala.collection.Iterable")

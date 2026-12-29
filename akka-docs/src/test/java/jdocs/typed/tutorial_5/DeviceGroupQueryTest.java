@@ -64,6 +64,7 @@ public class DeviceGroupQueryTest extends JUnitSuite {
 
     assertEquals(expectedTemperatures, response.temperatures);
   }
+
   // #query-test-normal
 
   // #query-test-no-reading
@@ -103,6 +104,7 @@ public class DeviceGroupQueryTest extends JUnitSuite {
 
     assertEquals(expectedTemperatures, response.temperatures);
   }
+
   // #query-test-no-reading
 
   // #query-test-stopped
@@ -140,6 +142,7 @@ public class DeviceGroupQueryTest extends JUnitSuite {
 
     assertEquals(expectedTemperatures, response.temperatures);
   }
+
   // #query-test-stopped
 
   // #query-test-stopped-later
@@ -181,6 +184,7 @@ public class DeviceGroupQueryTest extends JUnitSuite {
 
     assertEquals(expectedTemperatures, response.temperatures);
   }
+
   // #query-test-stopped-later
 
   // #query-test-timeout

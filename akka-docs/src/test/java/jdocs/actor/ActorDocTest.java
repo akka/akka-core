@@ -49,6 +49,7 @@ import java.util.concurrent.CompletionStage;
 // #import-gracefulStop
 // #import-terminated
 import akka.actor.Terminated;
+
 // #import-terminated
 
 public class ActorDocTest extends AbstractJavaTest {
@@ -85,6 +86,7 @@ public class ActorDocTest extends AbstractJavaTest {
     }
     // #plus-some-behavior
   }
+
   // #context-actorOf
 
   public static class SomeActor extends AbstractActor {
@@ -127,6 +129,7 @@ public class ActorDocTest extends AbstractJavaTest {
       // actual work
     }
   }
+
   // #well-structured
 
   public
@@ -159,6 +162,7 @@ public class ActorDocTest extends AbstractJavaTest {
       // actual work
     }
   }
+
   // #optimized
 
   public static class ActorWithArgs extends AbstractActor {
@@ -214,6 +218,7 @@ public class ActorDocTest extends AbstractJavaTest {
   static class SomeOtherActor extends AbstractActor {
     // Props(new DemoActor(42)) would not be safe
     ActorRef demoActor = getContext().actorOf(DemoActor.props(42), "demo");
+
     // ...
     // #props-factory
     @Override
@@ -222,6 +227,7 @@ public class ActorDocTest extends AbstractJavaTest {
     }
     // #props-factory
   }
+
   // #props-factory
 
   public
@@ -251,6 +257,7 @@ public class ActorDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #messages-in-companion
 
   public static class LifecycleMethods extends AbstractActor {
@@ -298,6 +305,7 @@ public class ActorDocTest extends AbstractJavaTest {
     public void preStart() {
       target = getContext().actorOf(Props.create(MyActor.class, "target"));
     }
+
     // #preStart
     // #postStop
     @Override
@@ -315,6 +323,7 @@ public class ActorDocTest extends AbstractJavaTest {
       target = null;
       // #clean-up-some-resources
     }
+
     // #postStop
 
     // compilation test only
@@ -401,6 +410,7 @@ public class ActorDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #gracefulStop-actor
 
   @Test
@@ -468,6 +478,7 @@ public class ActorDocTest extends AbstractJavaTest {
       system.terminate();
     }
   }
+
   // #swapper
 
   @Test
@@ -540,6 +551,7 @@ public class ActorDocTest extends AbstractJavaTest {
   static class ReceiveTimeoutActor extends AbstractActor {
     // #receive-timeout
     ActorRef target = getContext().getSystem().deadLetters();
+
     // #receive-timeout
     public ReceiveTimeoutActor() {
       // To set an initial delay
@@ -571,6 +583,7 @@ public class ActorDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #receive-timeout
 
   @Test
@@ -669,6 +682,7 @@ public class ActorDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #hot-swap-actor
 
   @Test
@@ -721,6 +735,7 @@ public class ActorDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #stash
 
   @Test
@@ -756,6 +771,7 @@ public class ActorDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #watch
 
   @Test
@@ -807,6 +823,7 @@ public class ActorDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #identify
 
   @Test

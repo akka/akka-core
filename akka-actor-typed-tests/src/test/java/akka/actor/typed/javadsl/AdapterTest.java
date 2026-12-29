@@ -108,7 +108,7 @@ public class AdapterTest extends JUnitSuite {
     }
   }
 
-  static interface Typed2Msg {};
+  static interface Typed2Msg {}
 
   static final class Ping implements Typed2Msg {
     public final ActorRef<String> replyTo;

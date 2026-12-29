@@ -60,6 +60,7 @@ public class RecipeAdhocSourceTest extends RecipeTest {
                                     .mapMaterializedValue(v -> NotUsed.getInstance()))
                         .build()));
   }
+
   // #adhoc-source
 
   @Test

@@ -65,10 +65,12 @@ public class ReactiveStreamsDocTest extends AbstractJavaTest {
     static interface RS {
       // #tweets-publisher
       Publisher<Tweet> tweets();
+
       // #tweets-publisher
 
       // #author-storage-subscriber
       Subscriber<Author> storage();
+
       // #author-storage-subscriber
 
       // #author-alert-subscriber

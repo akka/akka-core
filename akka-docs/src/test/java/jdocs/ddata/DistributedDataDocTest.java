@@ -117,6 +117,7 @@ public class DistributedDataDocTest extends AbstractJavaTest {
       return b.build();
     }
   }
+
   // #update
 
   static
@@ -163,6 +164,7 @@ public class DistributedDataDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #update-request-context
 
   static
@@ -238,6 +240,7 @@ public class DistributedDataDocTest extends AbstractJavaTest {
       return b.build();
     }
   }
+
   // #get
 
   static
@@ -285,6 +288,7 @@ public class DistributedDataDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #get-request-context
 
   static
@@ -321,6 +325,7 @@ public class DistributedDataDocTest extends AbstractJavaTest {
       replicator.tell(new Subscribe<PNCounter>(counter1Key, getSelf()), ActorRef.noSender());
     }
   }
+
   // #subscribe
 
   static
@@ -346,6 +351,7 @@ public class DistributedDataDocTest extends AbstractJavaTest {
           .build();
     }
   }
+
   // #delete
 
   public void demonstratePNCounter() {

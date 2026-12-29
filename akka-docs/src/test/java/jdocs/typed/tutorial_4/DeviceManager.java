@@ -42,6 +42,7 @@ public class DeviceManager extends AbstractBehavior<DeviceManager.Command> {
       this.device = device;
     }
   }
+
   // #device-registration-msgs
 
   // #device-list-msgs
@@ -67,6 +68,7 @@ public class DeviceManager extends AbstractBehavior<DeviceManager.Command> {
       this.ids = ids;
     }
   }
+
   // #device-list-msgs
 
   private static class DeviceGroupTerminated implements DeviceManager.Command {
