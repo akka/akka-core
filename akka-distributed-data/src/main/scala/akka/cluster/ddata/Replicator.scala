@@ -1297,20 +1297,44 @@ final class Replicator(settings: ReplicatorSettings) extends Actor with ActorLog
 
     override def maxDeltaSize: Int = settings.maxDeltaSize
 
-    override def createDeltaPropagation(deltas: Map[KeyId, (ReplicatedData, Long, Long)]): DeltaPropagation = {
-      // Important to include the pruning state in the deltas. For example if the delta is based
-      // on an entry that has been pruned but that has not yet been performed on the target node.
-      DeltaPropagation(
-        selfUniqueAddress,
-        reply = false,
-        deltas.iterator.collect {
-          case (key, (d, fromSeqNr, toSeqNr)) if d != NoDeltaPlaceholder =>
-            getData(key) match {
-              case Some(envelope) => key -> Delta(envelope.copy(data = d), fromSeqNr, toSeqNr)
-              case None           => key -> Delta(DataEnvelope(d), fromSeqNr, toSeqNr)
-            }
-        }.toMap)
+    override def maxDeltaPropagationSize: Int =
+      DeltaPropagationSelector.maxPropagationSize(
+        payloadSizeAggregator.maxFrameSize,
+        selfAddress,
+        Replicator.this.allNodes.iterator.map(_.address),
+        selfPathWithoutAddress)
+
+    private val selfPathWithoutAddress = self.path.toStringWithoutAddress
+
+    override def estimatedDeltaSize(key: KeyId, delta: ReplicatedData): Int = {
+      try {
+        // key, seqNrs and protobuf field overhead
+        val overhead = DeltaPropagationSelector.utf8Length(key) + 32
+        serializer.toBinary(deltaEnvelope(key, delta)).length + overhead
+      } catch {
+        case NonFatal(e) =>
+          log.warning(
+            "Couldn't serialize delta of [{}] to estimate its size, full state will be gossiped instead: {}",
+            key,
+            e)
+          Int.MaxValue
+      }
     }
+
+    override def createDeltaPropagation(deltas: Map[KeyId, (ReplicatedData, Long, Long)]): DeltaPropagation = {
+      DeltaPropagation(selfUniqueAddress, reply = false, deltas.iterator.collect {
+        case (key, (d, fromSeqNr, toSeqNr)) if d != NoDeltaPlaceholder =>
+          key -> Delta(deltaEnvelope(key, d), fromSeqNr, toSeqNr)
+      }.toMap)
+    }
+
+    // Important to include the pruning state in the deltas. For example if the delta is based
+    // on an entry that has been pruned but that has not yet been performed on the target node.
+    private def deltaEnvelope(key: KeyId, delta: ReplicatedData): DataEnvelope =
+      getData(key) match {
+        case Some(envelope) => envelope.copy(data = delta)
+        case None           => DataEnvelope(delta)
+      }
   }
   val deltaPropagationTask: Option[Cancellable] =
     if (deltaCrdtEnabled) {
@@ -2014,10 +2038,13 @@ final class Replicator(settings: ReplicatorSettings) extends Actor with ActorLog
 
   def receiveDeltaPropagationTick(): Unit = {
     deltaPropagationSelector.collectPropagations().foreach {
-      case (node, deltaPropagation) =>
-        // TODO split it to several DeltaPropagation if too many entries
-        if (deltaPropagation.deltas.nonEmpty)
-          replica(node) ! deltaPropagation
+      case (node, deltaPropagations) =>
+        // several messages to the same node are delivered in order, which is needed when
+        // the deltas of a key have been split into several messages
+        deltaPropagations.foreach { deltaPropagation =>
+          if (deltaPropagation.deltas.nonEmpty)
+            replica(node) ! deltaPropagation
+        }
     }
 
     if (deltaPropagationSelector.propagationCount % deltaPropagationSelector.gossipIntervalDivisor == 0)
