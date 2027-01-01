@@ -4,7 +4,6 @@
 
 package akka.cluster.ddata
 
-import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Optional
 import java.util.concurrent.ThreadLocalRandom
@@ -1298,23 +1297,19 @@ final class Replicator(settings: ReplicatorSettings) extends Actor with ActorLog
 
     override def maxDeltaSize: Int = settings.maxDeltaSize
 
-    // The sizes don't have to be exact, rather error on too small messages. Until the compression tables
-    // have been advertised the Artery envelope contains the sender and recipient as literal actor paths,
-    // and the recipient ActorSelection also contains the path elements. DeltaPropagation contains the
-    // address of this node. The remaining margin is for the fixed fields of the envelope and messages.
-    override def maxDeltaPropagationSize: Int = {
-      val maxAddressSize =
-        Replicator.this.allNodes.iterator.map(n => utf8Length(n.address.toString)).foldLeft(selfAddressSize)(math.max)
-      payloadSizeAggregator.maxFrameSize - 256 - 3 * maxAddressSize - 2 * selfPathSize
-    }
+    override def maxDeltaPropagationSize: Int =
+      DeltaPropagationSelector.maxPropagationSize(
+        payloadSizeAggregator.maxFrameSize,
+        selfAddress,
+        Replicator.this.allNodes.iterator.map(_.address),
+        selfPathWithoutAddress)
 
-    private val selfAddressSize = utf8Length(selfAddress.toString)
-    private val selfPathSize = utf8Length(self.path.toStringWithoutAddress)
+    private val selfPathWithoutAddress = self.path.toStringWithoutAddress
 
     override def estimatedDeltaSize(key: KeyId, delta: ReplicatedData): Int = {
       try {
         // key, seqNrs and protobuf field overhead
-        val overhead = utf8Length(key) + 32
+        val overhead = DeltaPropagationSelector.utf8Length(key) + 32
         serializer.toBinary(deltaEnvelope(key, delta)).length + overhead
       } catch {
         case NonFatal(e) =>
@@ -1325,8 +1320,6 @@ final class Replicator(settings: ReplicatorSettings) extends Actor with ActorLog
           Int.MaxValue
       }
     }
-
-    private def utf8Length(s: String): Int = s.getBytes(StandardCharsets.UTF_8).length
 
     override def createDeltaPropagation(deltas: Map[KeyId, (ReplicatedData, Long, Long)]): DeltaPropagation = {
       DeltaPropagation(selfUniqueAddress, reply = false, deltas.iterator.collect {

@@ -4,9 +4,12 @@
 
 package akka.cluster.ddata
 
+import java.nio.charset.StandardCharsets
+
 import scala.collection.immutable
 import scala.collection.immutable.TreeMap
 
+import akka.actor.Address
 import akka.annotation.InternalApi
 import akka.cluster.UniqueAddress
 import akka.cluster.ddata.Key.KeyId
@@ -266,4 +269,24 @@ private[akka] trait DeltaPropagationSelector {
 @InternalApi
 private[akka] object DeltaPropagationSelector {
   final case class DeltaChunk(key: KeyId, delta: ReplicatedData, fromSeqNr: Long, toSeqNr: Long, size: Int)
+
+  /**
+   * Max size in bytes of the deltas in one `DeltaPropagation` message, for it to fit in `maxFrameSize`.
+   *
+   * The sizes don't have to be exact, rather err on too small messages. Until the compression tables
+   * have been advertised the Artery envelope contains the sender and recipient as literal actor paths,
+   * and the recipient ActorSelection also contains the path elements. DeltaPropagation contains the
+   * address of this node. The remaining margin is for the fixed fields of the envelope and messages.
+   */
+  def maxPropagationSize(
+      maxFrameSize: Int,
+      selfAddress: Address,
+      otherAddresses: Iterator[Address],
+      replicatorPath: String): Int = {
+    val maxAddressSize =
+      otherAddresses.map(a => utf8Length(a.toString)).foldLeft(utf8Length(selfAddress.toString))(math.max)
+    maxFrameSize - 256 - 3 * maxAddressSize - 2 * utf8Length(replicatorPath)
+  }
+
+  def utf8Length(s: String): Int = s.getBytes(StandardCharsets.UTF_8).length
 }

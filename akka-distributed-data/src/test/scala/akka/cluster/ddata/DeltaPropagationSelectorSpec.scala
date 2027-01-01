@@ -272,6 +272,75 @@ class DeltaPropagationSelectorSpec extends AnyWordSpec with Matchers with TypeCh
       selector.collectPropagations() should ===(Map(nodes(0) -> expected))
     }
 
+    "fill messages up to exactly the max size" in {
+      // the estimated size of each delta is 10
+      def messageSizes(maxSize: Int): Vector[Int] = {
+        val selector = new TestSelector(selfUniqueAddress, nodes.take(1)) {
+          override def maxDeltaPropagationSize: Int = maxSize
+        }
+        selector.update("A", deltaA)
+        selector.update("B", deltaB)
+        selector.collectPropagations()(nodes(0)).map(_.deltas.size).toVector
+      }
+
+      messageSizes(19) should ===(Vector(1, 1))
+      messageSizes(20) should ===(Vector(2))
+      messageSizes(21) should ===(Vector(2))
+    }
+
+    "split or discard the deltas of one key only when above the max size" in {
+      def deltas(maxSize: Int, updates: GSet[String]*): Vector[Delta] = {
+        val selector = new TestSelector(selfUniqueAddress, nodes.take(1)) {
+          override def maxDeltaPropagationSize: Int = maxSize
+        }
+        updates.foreach(selector.update("A", _))
+        selector.collectPropagations()(nodes(0)).map(_.deltas("A")).toVector
+      }
+
+      val merged = deltaA.merge(deltaB)
+
+      // two updates, the estimated size of the merged delta is 20
+      val split = Vector(Delta(DataEnvelope(deltaA), 1L, 1L), Delta(DataEnvelope(deltaB), 2L, 2L))
+      val notSplit = Vector(Delta(DataEnvelope(merged), 1L, 2L))
+      deltas(19, deltaA, deltaB) should ===(split)
+      deltas(20, deltaA, deltaB) should ===(notSplit)
+      deltas(21, deltaA, deltaB) should ===(notSplit)
+
+      // a single update of the same size
+      deltas(19, merged) should ===(Vector(Delta(DataEnvelope(NoDeltaPlaceholder), 1L, 1L)))
+      deltas(20, merged) should ===(Vector(Delta(DataEnvelope(merged), 1L, 1L)))
+      deltas(21, merged) should ===(Vector(Delta(DataEnvelope(merged), 1L, 1L)))
+    }
+
+    "leave room for addresses and paths in the max propagation size" in {
+      val frameSize = 32 * 1024
+      val path = "/system/ddataReplicator"
+      val shortAddress = Address("akka", "Sys", "127.0.0.1", 2552)
+      val longAddress = Address("akka", "S" * 60, "h" * 200, 2552)
+
+      def maxSize(self: Address, others: List[Address] = Nil, path: String = path): Int =
+        DeltaPropagationSelector.maxPropagationSize(frameSize, self, others.iterator, path)
+
+      // the sender and recipient paths and the fromNode address can all be literals in the message
+      def literals(address: Address, path: String): Int = 3 * address.toString.length + 2 * path.length
+
+      maxSize(shortAddress) should be > 0
+      maxSize(shortAddress) should be < (frameSize - literals(shortAddress, path))
+      maxSize(longAddress) should be < (frameSize - literals(longAddress, path))
+
+      // the longest address matters, no matter which node that has it
+      maxSize(shortAddress, List(longAddress, shortAddress)) should ===(maxSize(longAddress))
+      maxSize(longAddress, List(shortAddress)) should ===(maxSize(longAddress))
+
+      val longPath = path + "/" + ("p" * 100)
+      maxSize(shortAddress, path = longPath) should be < (frameSize - literals(shortAddress, longPath))
+    }
+
+    "count size of strings in UTF-8 bytes" in {
+      DeltaPropagationSelector.utf8Length("abc") should ===(3)
+      DeltaPropagationSelector.utf8Length("\u00e5\u20ac") should ===(5)
+    }
+
     "calculate right slice size" in {
       val selector = new TestSelector(selfUniqueAddress, nodes)
       selector.nodesSliceSize(0) should ===(0)
