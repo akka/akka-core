@@ -122,8 +122,8 @@ final class Version(val version: String) extends Comparable[Version] {
           val (n1, n2, rest) = parseLastParts(segments(1))
           nbrs(0) = segments(0).toInt
           nbrs(1) = n1
-          nbrs(2) = n2
-          nbrs(3) = Undefined
+          nbrs(2) = Undefined
+          nbrs(3) = n2
           rest
         } else if (segments.length == 3) {
           // for example 1.2.3, 1.2.3-SNAPSHOT or dynver 1.2.3+10-1234abcd
